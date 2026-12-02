@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tools/schema_lint.gd" id="1_schema_lint"]
+
+[node name="SchemaLint" type="Node"]
+script = ExtResource("1_schema_lint")

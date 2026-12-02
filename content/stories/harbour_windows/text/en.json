@@ -1,0 +1,17 @@
+{
+  "ch1.brief": "Someone left a key for you at the harbour. Start at the quay and read the building you were sent to.",
+  "ch1.walk": "Walk to Custom House and stand at the harbour side. When the whole group is there, tap 'We are here'.",
+  "ch1.walk.manual": "Your phone cannot confirm the location right now. Confirm out loud that the whole group is standing at Custom House, then continue.",
+  "ch1.windows.prompt": "How many windows are there?",
+  "ch1.windows.ask": "Count the windows on the harbour facade of Custom House, on the floors above the ground level.",
+  "ch1.windows.manual": "No location fix: count the windows together and enter the number you agree on.",
+  "ch1.windows.hint1": "Count only the harbour side, and skip the ground floor shop windows.",
+  "ch1.windows.hint2": "There are three floors above the ground level. Count each row before you add them up.",
+  "ch1.windows.win": "Nine windows. The count matches the note in your envelope.",
+  "ch1.windows.wrong": "That is not the right count. Look again at the harbour facade.",
+  "ch2.code.prompt": "What word is written under the clock?",
+  "ch2.code.clue": "Read the lettering carved under the harbour clock.",
+  "ch2.code.win": "The door opens. Inside, the brass key fits the second lock.",
+  "ch2.code.wrong": "The door stays shut. Check the spelling on the clock.",
+  "ch2.closing": "That is the last room. Well done - you escaped the harbour in time."
+}

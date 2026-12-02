@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "id": "harbour_windows",
+  "title": {
+    "en": "The Harbour Windows",
+    "da": "Havnevinduerne"
+  },
+  "min_app_version": "0.1.0",
+  "entry": "brief",
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": {
+        "en": "The Quay",
+        "da": "Kajen"
+      },
+      "steps": [
+        {
+          "id": "brief",
+          "kind": "narrative",
+          "text_id": "ch1.brief",
+          "actions": [
+            {
+              "kind": "set_flag",
+              "flag": "briefed",
+              "value": true
+            }
+          ],
+          "next": "walk_over"
+        },
+        {
+          "id": "walk_over",
+          "kind": "confirm",
+          "text_id": "ch1.walk",
+          "requires": {
+            "inside_radius": {
+              "target": "custom_house",
+              "radius_m": 60
+            }
+          },
+          "fallback": {
+            "mode": "manual_confirm",
+            "text_id": "ch1.walk.manual"
+          },
+          "next": "windows"
+        },
+        {
+          "id": "windows",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "count_entry",
+            "prompt_id": "ch1.windows.prompt",
+            "max_tries": 8
+          },
+          "clue": {
+            "kind": "physical",
+            "target": "custom_house",
+            "ask_id": "ch1.windows.ask"
+          },
+          "requires": {
+            "inside_radius": {
+              "target": "custom_house",
+              "radius_m": 60
+            }
+          },
+          "fallback": {
+            "mode": "manual_confirm",
+            "text_id": "ch1.windows.manual"
+          },
+          "hints": [
+            {
+              "after_s": 60,
+              "text_id": "ch1.windows.hint1"
+            },
+            {
+              "after_s": 180,
+              "text_id": "ch1.windows.hint2"
+            }
+          ],
+          "verify": {
+            "method": "count",
+            "expected": 9
+          },
+          "success": {
+            "flags": {
+              "windows_counted": true
+            },
+            "items": [
+              "brass_key"
+            ],
+            "text_id": "ch1.windows.win",
+            "next": "code_word"
+          },
+          "fail": {
+            "text_id": "ch1.windows.wrong",
+            "next": "windows"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch2",
+      "title": {
+        "en": "The Door",
+        "da": "Døren"
+      },
+      "steps": [
+        {
+          "id": "code_word",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "text_entry",
+            "prompt_id": "ch2.code.prompt"
+          },
+          "clue": {
+            "kind": "on_site",
+            "target": "harbour_clock",
+            "note_id": "ch2.code.clue"
+          },
+          "requires": {
+            "flags": {
+              "windows_counted": true
+            },
+            "items": [
+              "brass_key"
+            ]
+          },
+          "verify": {
+            "method": "equals",
+            "expected": "lygten",
+            "case_insensitive": true
+          },
+          "success": {
+            "text_id": "ch2.code.win",
+            "next": "closing"
+          },
+          "fail": {
+            "text_id": "ch2.code.wrong",
+            "next": "code_word"
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "narrative",
+          "text_id": "ch2.closing",
+          "next": "end"
+        }
+      ]
+    }
+  ]
+}

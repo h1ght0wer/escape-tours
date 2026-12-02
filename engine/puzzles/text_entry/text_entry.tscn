@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://engine/puzzles/text_entry/text_entry.gd" id="1_text_entry"]
+
+[node name="TextEntry" type="Control"]
+layout_mode = 0
+script = ExtResource("1_text_entry")

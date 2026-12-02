@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "id": "fixture_corrupt",
+  "title": "Fixture Story Without A Way Past",
+  "entry": "start",
+  "chapters": [
+    {
+      "id": "arrival",
+      "title": "Arrival",
+      "steps": [
+        {
+          "id": "start",
+          "kind": "narrative",
+          "text_id": "fixture.start",
+          "next": "count"
+        },
+        {
+          "id": "count",
+          "kind": "confirm",
+          "text_id": "fixture.count",
+          "requires": { "capability": "camera" },
+          "next": "answer"
+        },
+        {
+          "id": "answer",
+          "kind": "puzzle",
+          "text_id": "fixture.answer",
+          "puzzle": { "type": "text_entry", "prompt_id": "fixture.answer.prompt" },
+          "verify": { "method": "equals", "expected": "fixture", "case_insensitive": true },
+          "success": { "text_id": "fixture.answer.win", "next": "end" },
+          "fail": { "text_id": "fixture.answer.fail" }
+        }
+      ]
+    }
+  ]
+}

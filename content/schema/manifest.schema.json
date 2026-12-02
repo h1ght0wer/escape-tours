@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://escape-tours.local/content/schema/manifest.schema.json",
+  "title": "Escape Tours story manifest",
+  "description": "The machine-readable facts about a story that a store or a browser can show before anything is downloaded: what it needs from the device, how long it takes, which locales it ships. Read by the story browser through Catalog.manifest_for(); missing fields fall back to defaults with a warning.",
+  "type": "object",
+  "required": ["schema_version", "story_id", "version"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "integer", "enum": [1] },
+    "story_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "description": "Must match the story's own id and its folder name."
+    },
+    "version": { "type": "integer", "minimum": 1 },
+    "min_app_version": { "type": "string" },
+    "locales": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "players": {
+      "type": "object",
+      "required": ["min", "max"],
+      "properties": { "min": { "type": "integer", "minimum": 1 }, "max": { "type": "integer", "minimum": 1 } }
+    },
+    "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+    "duration_min": { "type": "integer", "minimum": 1 },
+    "required_sensors": { "type": "array", "items": { "type": "string" } },
+    "required_permissions": { "type": "array", "items": { "type": "string" } },
+    "fallbacks_allowed": { "type": "boolean" },
+    "targets_used": { "type": "array", "items": { "type": "string" } },
+    "notes": { "type": "string" }
+  },
+  "x-escape-tours": {
+    "description": "Checked against the code by tools/schema_lint.gd.",
+    "manifest_file_name": "manifest.json",
+    "required_fields": ["schema_version", "story_id", "version"],
+    "story_id_pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+    "sensor_names": ["gps", "camera", "compass", "tilt", "steps", "vibrate"],
+    "permission_names": ["location", "camera"],
+    "rule": "fallbacks_allowed is what a story promises a group that cannot use a sensor. A story that gates on a sensor rule must author a fallback in story.json (see story.schema.json), so fallbacks_allowed is expected to be true."
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "no_fallback",
+  "title": "Story With A Wall",
+  "entry": "start",
+  "chapters": [
+    {
+      "id": "only",
+      "title": "Only Chapter",
+      "steps": [
+        {
+          "id": "start",
+          "kind": "narrative",
+          "text_id": "nofallback.start",
+          "next": "photo"
+        },
+        {
+          "id": "photo",
+          "kind": "confirm",
+          "text_id": "nofallback.photo",
+          "requires": { "capability": "camera" },
+          "next": "end"
+        }
+      ]
+    }
+  ]
+}

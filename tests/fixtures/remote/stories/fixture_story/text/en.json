@@ -1,0 +1,9 @@
+{
+  "fixture.start": "A fixture arrived over HTTP.",
+  "fixture.count": "Take six hundred steps, then confirm here.",
+  "fixture.count.manual": "No step counter? Say so and carry on.",
+  "fixture.answer": "The answer is the name of this story.",
+  "fixture.answer.prompt": "What is this story called?",
+  "fixture.answer.win": "Correct.",
+  "fixture.answer.fail": "Not yet."
+}

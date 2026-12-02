@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "notes": "Download fixture served by tools/download_smoke.sh. checksum_sha256 is the sha256 of the entry's own story.json; run tools/fixture_checksums.sh after editing a fixture file. Every entry here is deliberately broken in exactly one way, described in its own notes.",
+  "stories": [
+    {
+      "id": "fixture_story",
+      "title": "Fixture Story",
+      "version": 1,
+      "pack": "files",
+      "base_url": "stories/fixture_story",
+      "files": [
+        "story.json",
+        "manifest.json",
+        "text/en.json"
+      ],
+      "checksum_sha256": "872f1dda30f1d077f18ec9e55fe1842ba3291584a61342419ac8322e0fe0c278",
+      "notes": "The good pack: it must download, verify and install."
+    },
+    {
+      "id": "fixture_corrupt",
+      "title": "Fixture Story Without A Way Past",
+      "version": 1,
+      "pack": "files",
+      "base_url": "stories/fixture_corrupt",
+      "files": [
+        "story.json",
+        "manifest.json",
+        "text/en.json"
+      ],
+      "checksum_sha256": "6d42c80768b05984e5bbebd039fdba82dbb26dec8aee1a77e515803ee0a987d9",
+      "notes": "Correct checksum, broken story: a sensor gate with no fallback. It installs and is then refused at load time."
+    },
+    {
+      "id": "fixture_bad_checksum",
+      "title": "Fixture Story With The Wrong Digest",
+      "version": 1,
+      "pack": "files",
+      "base_url": "stories/fixture_story",
+      "files": [
+        "story.json",
+        "manifest.json",
+        "text/en.json"
+      ],
+      "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "notes": "Deliberately wrong digest: the download must be refused and nothing installed. tools/fixture_checksums.sh leaves this one alone."
+    },
+    {
+      "id": "fixture_no_checksum",
+      "title": "Fixture Story With No Digest",
+      "version": 1,
+      "pack": "files",
+      "base_url": "stories/fixture_story",
+      "files": [
+        "story.json",
+        "manifest.json",
+        "text/en.json"
+      ],
+      "notes": "Publishes no checksum: the entry is refused before anything is fetched."
+    },
+    {
+      "id": "../evil",
+      "title": "Traversal Fixture",
+      "version": 1,
+      "pack": "files",
+      "base_url": "stories/fixture_story",
+      "files": [
+        "story.json"
+      ],
+      "notes": "An id that is not a folder name: refused on the id rule alone, so it publishes nothing and never builds a path under user://."
+    },
+    {
+      "id": "fixture_bad_path",
+      "title": "Fixture Story With An Unsafe File",
+      "version": 1,
+      "pack": "files",
+      "base_url": "stories/fixture_story",
+      "files": [
+        "story.json",
+        "../escape.json"
+      ],
+      "checksum_sha256": "872f1dda30f1d077f18ec9e55fe1842ba3291584a61342419ac8322e0fe0c278",
+      "notes": "A file list that climbs out of the story folder: refused."
+    },
+    {
+      "id": "fixture_not_json",
+      "title": "Fixture Story With An Image In A Files Pack",
+      "version": 1,
+      "pack": "files",
+      "base_url": "stories/fixture_story",
+      "files": [
+        "story.json",
+        "art/photo.png"
+      ],
+      "checksum_sha256": "872f1dda30f1d077f18ec9e55fe1842ba3291584a61342419ac8322e0fe0c278",
+      "notes": "A files pack carries JSON only: refused, and the author is told to use a .pck for art."
+    },
+    {
+      "id": "fixture_missing_pack",
+      "title": "Fixture Story With A Missing Pack",
+      "version": 1,
+      "pack": "pck",
+      "url": "stories/absent.pck",
+      "checksum_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "notes": "Transport failure (http 404): the download must fail and leave no scratch behind."
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "ch1.brief": "En anden har lagt en nøgle til dig ved havnen. Start ved kajen og læs om den bygning, I blev sendt til.",
+  "ch1.walk": "Gå til Custom House og stil jer på havnesiden. Når hele gruppen er der, tryk 'Vi er her'.",
+  "ch1.walk.manual": "Telefonen kan ikke bekræfte lokaliteten lige nu. Bekræft højt, at hele gruppen står ved Custom House, og fortsæt.",
+  "ch1.windows.prompt": "Hvor mange vinduer er der?",
+  "ch1.windows.ask": "Tæl vinduerne på Custom Houses havnefacade, på etagerne over planlæ.",
+  "ch1.windows.manual": "Ingen GPS: tæl vinduerne sammen og indtast det tal, I bliver enige om.",
+  "ch1.windows.hint1": "Tæl kun havnesiden, og spring butikkens vinduer i stueetagen over.",
+  "ch1.windows.hint2": "Der er tre etager over planlæ. Tæl hver række, før I lægger sammen.",
+  "ch1.windows.win": "Ni vinduer. Tallet passer med noten i konvolutten.",
+  "ch1.windows.wrong": "Det er ikke det rigtige antal. Kig på havnefacaden en gang til.",
+  "ch2.code.prompt": "Hvilket ord står under uret?",
+  "ch2.code.clue": "Læs indskriften under havneuret.",
+  "ch2.code.win": "Døren går op. Nøglen passer til den anden lås.",
+  "ch2.code.wrong": "Døren bliver ved med at være låst. Tjek stavemåden på uret.",
+  "ch2.closing": "Det var det sidste rum. I slap fra havnen i tide."
+}

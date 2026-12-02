@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "story_id": "harbour_windows",
+  "version": 1,
+  "min_app_version": "0.1.0",
+  "locales": ["en", "da"],
+  "players": { "min": 1, "max": 6 },
+  "difficulty": "easy",
+  "duration_min": 35,
+  "required_sensors": ["gps"],
+  "required_permissions": ["location"],
+  "fallbacks_allowed": true,
+  "targets_used": ["custom_house", "harbour_clock"],
+  "notes": "GPS gates have manual_confirm fallbacks, so the story is playable on devices without location access."
+}

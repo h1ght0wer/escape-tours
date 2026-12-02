@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "story_id": "fixture_story",
+  "version": 1,
+  "min_app_version": "0.1.0",
+  "locales": ["en"],
+  "players": { "min": 1, "max": 4 },
+  "difficulty": "easy",
+  "duration_min": 10,
+  "required_sensors": ["steps"],
+  "required_permissions": [],
+  "fallbacks_allowed": true,
+  "targets_used": [],
+  "notes": "Served by tools/download_smoke.sh as the good loose JSON pack. Steps with a sensor rule always name a fallback."
+}

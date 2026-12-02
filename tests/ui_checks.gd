@@ -1,0 +1,789 @@
+extends Node
+## Screen checks: every script in the project compiles, every screen the app can navigate to
+## builds, and the hosting screen survives the button a player would actually press.
+##
+## Why this exists: a screen script with a parse or analysis error is invisible until someone
+## opens that screen. `-- --auto-play` only ever loads the play screen, and the engine and
+## relay checks never touch UI at all - which is how a broken `create_game.gd` reached a click.
+##
+## Run with: tools/run_checks.sh
+## (or godot --headless --path . res://tests/ui_checks.tscn)
+
+const STORY_ID := "harbour_windows"
+## A floor, not an exact count: this catches a whole area of the project missing (or not imported),
+## which is what hid a broken screen once. `tests/ui_checks.gd` prints the number it found.
+const EXPECTED_SCRIPTS := 70
+const NAME_LIMIT := 24
+
+var checks := CheckReport.new("ui")
+var container: Control = null
+var _key_pattern: RegEx = RegEx.create_from_string("^[A-Z0-9_]{4,}$")
+
+## What the app told the room, captured so a check can read the sentence a player would see.
+var _team_lines: PackedStringArray = []
+
+
+func _ready() -> void:
+	container = Control.new()
+	container.name = "UiCheckContainer"
+	container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(container)
+
+	_check_scripts_compile()
+	_check_screen_scenes()
+	App.bootstrap(container)
+	Session.team_event.connect(_collect_team)
+	_check_navigation()
+	_check_host_screen()
+	await _check_group_refusal()
+	_check_refusal_offers()
+	_check_group_host_handover()
+	_check_reconnecting_is_not_a_dead_end()
+	_check_a_gave_up_room_offers_a_way_back()
+	_check_puzzle_views()
+
+	Router.clear()
+	if checks.report() == 0:
+		get_tree().quit(0)
+		return
+	Log.save_to_file()
+	get_tree().quit(1)
+
+
+## Loads every .gd in the project. A parse or analysis failure makes load() return null, which
+## is the exact failure mode that used to surface only when a player opened the screen.
+func _check_scripts_compile() -> void:
+	var scripts: PackedStringArray = []
+	_collect_scripts("res://", scripts)
+	if scripts.is_empty():
+		print("note  [ui] no .gd sources to compile (normal in an exported build)")
+		return
+
+	# A floor, not an exact count: the failure this catches is a subtree missing from the project, not
+	# one script added. The count is printed so a drop is visible even when the floor still passes.
+	checks.check(
+		"the whole project is here to compile",
+		scripts.size() >= EXPECTED_SCRIPTS,
+		"found %d scripts, expected at least %d" % [scripts.size(), EXPECTED_SCRIPTS]
+	)
+	print("note  [ui] %d .gd sources found under res://" % scripts.size())
+
+	var broken: PackedStringArray = []
+	for path: String in scripts:
+		var script := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REUSE) as GDScript
+		if script == null:
+			broken.append(path)
+			continue
+		# A script that failed to parse or analyse still loads as a GDScript resource;
+		# the tell is that it cannot be instantiated.
+		if not script.can_instantiate():
+			broken.append(path)
+	checks.check("every script parses and compiles", broken.is_empty(), ", ".join(broken))
+
+
+func _collect_scripts(path: String, found: PackedStringArray) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		if dir.current_is_dir():
+			if not entry.begins_with("."):
+				_collect_scripts(path + entry + "/", found)
+		elif entry.ends_with(".gd"):
+			found.append(path + entry)
+		entry = dir.get_next()
+	dir.list_dir_end()
+
+
+## Every scene App can navigate to must load and instantiate as a Control.
+func _check_screen_scenes() -> void:
+	var paths: PackedStringArray = []
+	for key: Variant in App.SCENES:
+		paths.append(String(App.SCENES[key]))
+	paths.sort()
+	checks.check(
+		"App registers one scene per app state",
+		paths.size() == 9,
+		str(paths)
+	)
+
+	for path: String in paths:
+		var label := "screen loads: %s" % path.trim_prefix("res://")
+		if not ResourceLoader.exists(path):
+			checks.check(label, false, "the scene file is missing")
+			continue
+
+		var packed: PackedScene = ResourceLoader.load(path)
+		if packed == null:
+			checks.check(label, false, "the scene did not load")
+			continue
+
+		var screen: Control = packed.instantiate()
+		checks.check(label, screen is Control, "script on %s may not compile" % path)
+		if screen != null:
+			screen.free()
+
+
+func _expect_screen(description: String, expected_name: String) -> ScreenBase:
+	var screen: Control = Router.current_screen()
+	var base := screen as ScreenBase
+	var got := "none" if screen == null else String(screen.name)
+	checks.check(
+		description,
+		screen != null and _name_matches(got, expected_name),
+		"got '%s' at %s" % [got, Router.current_path()]
+	)
+	if base == null:
+		return null
+
+	checks.check(
+		"%s builds content" % expected_name,
+		base.content.get_child_count() > 0,
+		"%d controls" % base.content.get_child_count()
+	)
+	checks.check(
+		"%s heading is translated text, not a raw key" % expected_name,
+		not _looks_like_untranslated_key(base.heading_label.text),
+		base.heading_label.text
+	)
+	return base
+
+
+## Godot numbers repeat nodes under the same parent (MainMenu, MainMenu2, ...), which is
+## cosmetic: the screen is still the one App asked for.
+func _name_matches(got: String, expected_name: String) -> bool:
+	var pattern := RegEx.create_from_string("^%s[0-9]*$" % expected_name)
+	return pattern.search(got) != null
+
+
+## Every UI string goes through tr(); a lone ALL_CAPS token is a key that never got a row.
+func _looks_like_untranslated_key(text: String) -> bool:
+	return _key_pattern.search(text) != null
+
+
+## Walks the app the way a player walks it, and asserts which screen comes back.
+func _check_navigation() -> void:
+	_expect_screen("the menu is the first screen", "MainMenu")
+	checks.check("back at the menu is a request to quit, not a dead end", not App.handle_back(), App.state_name())
+
+	App.browse_stories()
+	_expect_screen("story browser opens", "StoryBrowser")
+	App.open_settings()
+	_expect_screen("settings opens", "Settings")
+	# App.go() replaces the top of the stack, so the stack stays one deep by design: back from
+	# a sub-screen means "go home", and only the menu can ask the app to quit.
+	checks.check("back from a sub-screen goes home instead of quitting", App.handle_back(), Router.current_path())
+	_expect_screen("back landed on the menu", "MainMenu")
+
+	App.create_game()
+	_expect_screen("hosting screen opens", "CreateGame")
+	App.join_game()
+	_expect_screen("join screen opens", "JoinGame")
+	App.open_lobby(STORY_ID)
+	_expect_screen("lobby opens even with no room", "Lobby")
+
+	_check_play_screen()
+	_check_complete_and_problem()
+
+
+func _check_play_screen() -> void:
+	var started: Dictionary = Session.start_solo(STORY_ID)
+	checks.check("a story can be started for the screen checks", bool(started["ok"]), String(started["reason"]))
+	if not bool(started["ok"]):
+		return
+
+	App.open_play()
+	var screen := _expect_screen("play screen opens", "PlayScreen")
+	if screen == null:
+		return
+
+	checks.check("play screen carries the HUD", screen.get("hud") is Hud, str(screen.get("hud")))
+	checks.check("play screen carries a puzzle host", screen.get("puzzle_host") is PuzzleHost, str(screen.get("puzzle_host")))
+	var objective := String(screen.get("objective_label").text)
+	checks.check("play screen shows the first step's text", not objective.is_empty(), objective)
+
+	checks.check("the first back press during play asks before leaving", App.handle_back(), App.state_name())
+	var play := Router.current_screen() as ScreenBase
+	var play_feedback := "" if play == null else play.feedback_label.text
+	checks.check("play explains what the second press will do", not play_feedback.is_empty(), play_feedback)
+	_expect_screen("play screen is still open after one back press", "PlayScreen")
+	checks.check("the second back press leaves the story", App.handle_back(), App.state_name())
+	_expect_screen("menu after leaving play", "MainMenu")
+	checks.check("leaving a story mid-way saved it for resume", SaveStore.has_save(STORY_ID), str(SaveStore.saved_story_ids()))
+	checks.check("back at the menu after play is a request to quit", not App.handle_back(), App.state_name())
+
+	# The on-screen Back button must run the same confirmation as the back gesture, otherwise a tap
+	# costs a group its place in a story while a swipe does not. Re-enter play to test it from clean.
+	checks.check("play can be entered again", bool(Session.start_solo(STORY_ID).get("ok", false)), Session.last_problem)
+	var second := Router.current_screen() as ScreenBase
+	_expect_screen("play reopened for the Back button check", "PlayScreen")
+	var button := second.back_button if second != null else null
+	checks.check("play offers a Back button", button != null and button.visible, str(button != null and button.visible))
+	if button != null:
+		button.pressed.emit()
+		var button_text := second.feedback_label.text
+		checks.check("the Back button asks before leaving too", button_text == tr("GAME_BACK_CONFIRM"), button_text)
+		_expect_screen("play survived the Back button press", "PlayScreen")
+		button.pressed.emit()
+		checks.check("the second Back button press leaves play", App.state_name() == "MENU", App.state_name())
+		_expect_screen("menu after the Back button", "MainMenu")
+
+
+func _check_complete_and_problem() -> void:
+	# Reached through Router: App only routes there when a runtime finishes.
+	var complete_path := _scene_path_containing("story_complete")
+	checks.check("the complete screen is registered", not complete_path.is_empty(), str(App.SCENES))
+	if not complete_path.is_empty():
+		Router.replace(complete_path, {"story_id": STORY_ID})
+		_expect_screen("story complete screen builds", "StoryComplete")
+
+	App.report_problem("ui checks: a deliberate problem")
+	_expect_screen("problem screen builds", "ProblemScreen")
+	App.enter_menu()
+
+
+## A group member whose phone cannot play the story the host started (ADR-0014, ADR-0015). Reached
+## through the client's own story_event signal - the message a real relay would deliver - so this
+## exercises Session's handling and the screens' reaction rather than a label on one screen.
+func _check_group_refusal() -> void:
+	if Session.client == null:
+		checks.check("the group refusal check needs the Session room client", false)
+		return
+
+	Session.leave_play()
+	App.open_lobby(STORY_ID)
+	_expect_screen("lobby opens for the group refusal check", "Lobby")
+
+	var seen_before := _team_lines.size()
+	Session.client.story_event.emit(NetMsg.TYPE_STORY_UNAVAILABLE, {
+		"story_id": STORY_ID,
+		"reason": "story needs app version 9.9.9; this app is %s" % AppVersion.current(),
+		"by": 0,
+	})
+	var announced := ""
+	for index in range(seen_before, _team_lines.size()):
+		announced = String(_team_lines[index])
+	checks.check("a member that cannot play is visible to the rest of the room",
+		announced.contains("9.9.9"), announced)
+	checks.check("...and it is a translated sentence rather than a key or a literal",
+		not announced.contains("TEAM_STORY_UNAVAILABLE"), announced)
+
+	Session.client.story_event.emit(NetMsg.TYPE_GAME_STARTED, {
+		"story_id": "not_a_story",
+		"story_state": {"step_id": "brief"},
+	})
+	# report_load_failure defers the screen switch on purpose, so give it the frames it asked for.
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	checks.check_eq("the member lands on the problem screen instead of a story", App.state_name(), "ERROR")
+	_expect_screen("the refused group story opened the problem screen", "ProblemScreen")
+	checks.check("...and the reason reached the screen that shows it", App.message.contains("not_a_story"), App.message)
+	var screen := Router.current_screen() as ScreenBase
+	var shown := "" if screen == null else screen.status_label.text
+	checks.check("...and the problem screen keeps its own status line", shown.contains(tr("PROBLEM_STATUS")), shown)
+	checks.check("...and no half-built play screen was left behind", Session.runtime == null, str(Session.runtime))
+	checks.check("...and the session is not pretending to be playing", Session.current_step() == null,
+		str(Session.current_step()))
+	App.enter_menu()
+
+
+func _collect_team(text: String) -> void:
+	_team_lines.append(text)
+
+
+## What a refusal offers the player instead of a dead end (ADR-0014, OI-30). The decision itself is
+## made by `Session._refusal` and proven where a real downloadable entry exists
+## (`tests/download_checks.gd`); what is proven here is that each kind arrives on the problem screen as
+## something the player can read or press.
+func _check_refusal_offers() -> void:
+	var cases: Array[Dictionary] = [
+		{"kind": Session.REFUSAL_APP_VERSION, "story_id": STORY_ID},
+		{"kind": Session.REFUSAL_DOWNLOAD, "story_id": STORY_ID},
+		{"kind": Session.REFUSAL_CATALOG, "story_id": STORY_ID},
+	]
+	for case: Dictionary in cases:
+		var kind := String(case["kind"])
+		var story_id := String(case["story_id"])
+		App.report_problem("ui checks: a %s refusal" % kind, {"story_id": story_id, "kind": kind})
+		var screen := _expect_screen("the problem screen opens for a %s refusal" % kind, "ProblemScreen")
+		if screen == null:
+			continue
+		var texts := _screen_texts(screen)
+		var joined := " | ".join(texts)
+		checks.check("a %s refusal is explained in words a player can read" % kind,
+			not _looks_like_untranslated_key(joined), joined)
+		var offers_download := joined.contains(tr("PROBLEM_DOWNLOAD") % Catalog.title_for(story_id))
+		match kind:
+			Session.REFUSAL_APP_VERSION:
+				checks.check("an app-version refusal says which app this is and what to do",
+					joined.contains(AppVersion.current()) and joined.contains("Update the app"), joined)
+				checks.check("...and does not offer a download that would only be refused again",
+					not offers_download, joined)
+			Session.REFUSAL_DOWNLOAD:
+				checks.check("a missing story the catalog can supply is offered as a download",
+					offers_download, joined)
+				checks.check("...naming the story it would fetch",
+					joined.contains(Catalog.title_for(story_id)), joined)
+			Session.REFUSAL_CATALOG:
+				checks.check("a story this relay does not carry says so, and where to ask",
+					joined.contains("catalog"), joined)
+				checks.check("...without pretending a download is possible", not offers_download, joined)
+		App.enter_menu()
+
+
+## Every label and button the screen built, so a check can ask what a player would actually see.
+func _screen_texts(screen: ScreenBase) -> PackedStringArray:
+	var texts: PackedStringArray = []
+	var queue: Array[Node] = [screen.content]
+	while not queue.is_empty():
+		var node: Node = queue.pop_back()
+		if node is Label:
+			texts.append((node as Label).text)
+		elif node is Button:
+			texts.append((node as Button).text)
+		for child in node.get_children():
+			queue.append(child)
+	texts.append(screen.feedback_label.text)
+	texts.append(screen.status_label.text)
+	return texts
+
+
+## The room handed the right to move the group over (ADR-0015): a group has to be able to see it. The
+## app's half is a line on the feed a playing group is watching, and a lobby that says who its members
+## are waiting on. Emitted through the client's own signal, which is what a real relay would deliver.
+func _check_group_host_handover() -> void:
+	if Session.client == null:
+		checks.check("the host handover check needs the Session room client", false)
+		return
+
+	var opened := Session.start_solo(STORY_ID)
+	checks.check("a story is open so the group feed exists", bool(opened["ok"]), String(opened["reason"]))
+	App.open_play()
+	var screen := _expect_screen("play screen opens for the handover check", "PlayScreen")
+	if screen == null:
+		return
+
+	var before := _team_lines.size()
+	Session.client.host_changed.emit({
+		"host_peer_id": 77,
+		"name": "Bo",
+		"reason": RoomSnapshot.CHANGE_STALLED,
+		"i_am_new_host": false,
+	})
+	var line := "" if _team_lines.size() == before else String(_team_lines[_team_lines.size() - 1])
+	checks.check("a handover says who moves the group now", line.contains("Bo"), line)
+	checks.check("...and why it happened", line.contains("stopped answering"), line)
+	checks.check("...as a sentence rather than a key", not line.contains("GROUP_HOST_"), line)
+	var feed_label := screen.get("team_feed_label") as Label
+	var feed := "" if feed_label == null else feed_label.text
+	checks.check("...on the feed a playing group is watching", feed.contains("Bo"), feed)
+
+	Session.client.host_changed.emit({
+		"host_peer_id": 78,
+		"name": "Ann",
+		"reason": RoomSnapshot.CHANGE_LEFT,
+		"i_am_new_host": true,
+	})
+	var mine := String(_team_lines[_team_lines.size() - 1])
+	checks.check("a phone handed the role says so about itself", mine.contains("You are now the host"), mine)
+
+	Session.leave_play()
+	App.enter_menu()
+
+	var snapshot := RoomSnapshot.new()
+	snapshot.code = "ABCDE2"
+	snapshot.story_id = STORY_ID
+	snapshot.my_id = 78
+	snapshot.host_peer_id = 77
+	snapshot.started = true
+	snapshot.host_change_reason = RoomSnapshot.CHANGE_STALLED
+	snapshot.upsert_member(77, "Bo")
+	snapshot.upsert_member(78, "Ann")
+	snapshot.note_refusal(77, "story needs app version 9.9.9; this app is 0.2.0")
+	Session.client.snapshot = snapshot
+	App.open_lobby(STORY_ID)
+	var lobby := _expect_screen("lobby opens for the handover check", "Lobby")
+	if lobby == null:
+		Session.client.snapshot = null
+		return
+	var member_list := lobby.get("member_list") as VBoxContainer
+	var members := ""
+	if member_list != null:
+		for child in member_list.get_children():
+			members += String((child as Label).text) + "\n"
+	checks.check("the lobby marks the host in the member list",
+		members.contains("Bo") and members.contains(tr("LOBBY_HOST")), members)
+	var waiting := String(lobby.status_label.text)
+	checks.check("...and says who a member is waiting on", waiting.contains("Bo"), waiting)
+	var refused := false
+	if member_list != null:
+		for child in member_list.get_children():
+			var row := String((child as Label).text)
+			if row.contains("Bo") and row.contains(tr("LOBBY_CANNOT_PLAY")):
+				refused = true
+	checks.check("a member that cannot play the room's story is visible in the member list",
+		refused, members)
+	Session.client.snapshot = null
+	App.enter_menu()
+
+
+## OI-07: a relay that drops is something the screens say, not something they end the game for. The
+## transport's own dialling is proven over real WebSockets by tools/net_smoke.sh; what is proven here is
+## what a player is shown while it happens, and what they are told when it stops.
+func _check_reconnecting_is_not_a_dead_end() -> void:
+	if Session.client == null:
+		checks.check("the reconnect check needs the Session room client", false)
+		return
+
+	var opened := Session.start_solo(STORY_ID)
+	checks.check("a story is open so a drop has somewhere to show", bool(opened["ok"]), String(opened["reason"]))
+	App.open_play()
+	var screen := _expect_screen("play screen opens for the drop check", "PlayScreen")
+	if screen == null:
+		return
+	var hud := screen.get("hud") as Hud
+	if hud == null:
+		checks.check("the play screen has a hud to carry a connection state", false)
+		return
+	hud.apply_team(PackedStringArray(["Ann", "Bo"]), "ABCDE2")
+
+	Session.client.reconnecting.emit(2, 6, 4.0, "relay connection lost")
+	var team := String(hud.team_label.text)
+	checks.check("a playing phone says it is reconnecting", team.contains("Reconnecting"), team)
+	checks.check("...with the attempt number, so the wait has an end", team.contains("2 of 6"), team)
+	checks.check("...and the group stays on its story instead of being sent to a problem screen",
+		App.state_name() == "PLAY", App.state_name())
+
+	Session.client.connection_changed.emit(true, "")
+	var restored := String(hud.team_label.text)
+	checks.check("a phone that got its room back stops saying it is reconnecting",
+		not restored.contains("Reconnecting") and restored.contains("Ann"), restored)
+
+	# The other half of the same promise: when the trying stops, the player is told, in the words the
+	# policy chose rather than a second "connection lost".
+	Session.client.connection_changed.emit(false, "relay connection lost (stopped trying after 6 attempts over 47 s)")
+	var problem := _expect_screen("a relay this phone gave up on reaches the player", "ProblemScreen")
+	if problem != null:
+		var shown := ""
+		for child in problem.content.get_children():
+			if child is Label:
+				shown += String((child as Label).text) + "\n"
+		checks.check("...and says how many tries it took", shown.contains("6 attempts"), shown)
+
+	Session.leave_play()
+	App.enter_menu()
+
+	var snapshot := RoomSnapshot.new()
+	snapshot.code = "ABCDE2"
+	snapshot.story_id = STORY_ID
+	snapshot.my_id = 78
+	snapshot.host_peer_id = 78
+	snapshot.started = true
+	snapshot.upsert_member(78, "Ann")
+	Session.client.snapshot = snapshot
+	App.open_lobby(STORY_ID)
+	var lobby := _expect_screen("lobby opens for the reconnect check", "Lobby")
+	if lobby != null:
+		Session.client.reconnecting.emit(1, 6, 1.0, "relay connection lost")
+		var status := String(lobby.status_label.text)
+		checks.check("a lobby says it is reconnecting instead of showing an empty room",
+			status.contains("Reconnecting"), status)
+		checks.check("...and keeps the code the group is sharing out loud on screen",
+			String(lobby.code_label.text).contains("ABC"), String(lobby.code_label.text))
+
+		snapshot.code = "ZZZ333"
+		Session.client.room_renewed.emit({
+			"kind": "recreated",
+			"old_code": "ABCDE2",
+			"code": "ZZZ333",
+			"story_id": STORY_ID,
+			"i_am_host": true,
+		})
+		var feedback := String(lobby.feedback_label.text)
+		checks.check("a room that had to be started again says so", feedback.contains("new room"), feedback)
+		checks.check("...naming the code that is dead and the one that is live",
+			feedback.contains("ABC") and feedback.contains("ZZZ"), feedback)
+		checks.check("...while the lobby shows the live code",
+			String(lobby.code_label.text).contains("ZZZ"), String(lobby.code_label.text))
+
+	Session.client.snapshot = null
+	App.enter_menu()
+
+
+## OI-31: when the dialling stops, the room has to be something the player can press. The policy's own
+## sentence says how many tries it spent - it does not offer a way back, and "ask whoever started the room
+## for a new code" is only a way back once a screen can act on it.
+func _check_a_gave_up_room_offers_a_way_back() -> void:
+	if Session.client == null:
+		checks.check("the room offer check needs the Session room client", false)
+		return
+
+	const remembered_code := "ABCDE2"
+	const give_up_text := "relay connection lost (stopped trying after 6 attempts over 47 s)"
+	const relay_refusal := "no room with code ABC-DE2"
+
+	# The rule `_check_host_screen` already uses: a port that refuses, so this check never depends on a
+	# relay running and never writes a relay address into the player's own settings.
+	OS.set_environment("ESCAPE_TOURS_SERVER", "ws://127.0.0.1:1")
+
+	var opened := Session.start_solo(STORY_ID)
+	checks.check("a story is open so a lost room has somewhere to happen", bool(opened["ok"]), String(opened["reason"]))
+	App.open_play()
+	if _expect_screen("play screen opens for the room offer check", "PlayScreen") == null:
+		OS.set_environment("ESCAPE_TOURS_SERVER", "")
+		return
+
+	# A phone wants a room it is not in: the remembered room, exactly as `SessionClient` keeps it across a
+	# give-up (ADR-0016). This is the room version of `last_refusal` - a kind a screen acts on (OI-30).
+	Session.client._wanted_room = {
+		"code": remembered_code,
+		"name": "Ann",
+		"story_id": STORY_ID,
+		"app_version": App.app_version(),
+		"was_host": true,
+	}
+	Session.client.connection_changed.emit(false, give_up_text)
+
+	var problem := _expect_screen("a phone that gave up on its room reaches the problem screen", "ProblemScreen")
+	if problem != null:
+		var shown := " | ".join(_screen_texts(problem))
+		var retry_text := tr("PROBLEM_ROOM_RETRY") % RoomCode.for_display(remembered_code)
+		checks.check("a phone that gave up on a room is offered the room again", shown.contains(retry_text), shown)
+		checks.check("...naming the code it remembers",
+			shown.contains(RoomCode.for_display(remembered_code)), shown)
+		checks.check("...replacing the story reload, which cannot fix a room",
+			not shown.contains(tr("PROBLEM_RETRY")), shown)
+		checks.check("...and saying it is the room that is out of reach",
+			shown.contains(tr("PROBLEM_STATUS_ROOM")), shown)
+		checks.check("...still carrying what the policy actually said", shown.contains("6 attempts"), shown)
+
+		var room_button := _button_with_text(problem, retry_text)
+		if room_button == null:
+			checks.check("the room offer is a button a player can press", false, shown)
+		else:
+			# The dial itself is what `tools/net_smoke.sh` scenarios 2 and 3 prove over a real socket. What
+			# this proves is the routing: a phone waiting on a relay goes to the screen that says so.
+			room_button.pressed.emit()
+			checks.check("pressing it asks for the room again and lands where waiting happens",
+				App.state_name() == "LOBBY", App.state_name())
+			checks.check("...for the room's story rather than whatever was open before",
+				App.selected_story_id == STORY_ID, App.selected_story_id)
+
+
+	# The member's half. `room_renewed` "gone" is what `SessionClient` emits when the relay answers a
+	# re-join with "no room with code ...", and a member may not start a room it did not start (ADR-0016):
+	# its only way back into a group is a code somebody has just read out.
+	Session.client._wanted_room["was_host"] = false
+	Session.client.room_renewed.emit({"kind": "gone", "code": remembered_code, "reason": relay_refusal})
+	var member_screen := _expect_screen("a member whose room is gone reaches a screen it can act on", "ProblemScreen")
+	if member_screen != null:
+		var member_shown := " | ".join(_screen_texts(member_screen))
+		checks.check("a member whose room is gone is told the room is gone",
+			member_shown.contains(tr("NET_ROOM_GONE") % RoomCode.for_display(remembered_code)), member_shown)
+		checks.check("...and offered the place where a new code can be typed in",
+			member_shown.contains(tr("PROBLEM_ROOM_JOIN")), member_shown)
+		checks.check("...not offered a room it is not allowed to start",
+			not member_shown.contains(tr("PROBLEM_ROOM_RETRY") % RoomCode.for_display(remembered_code)), member_shown)
+		checks.check("...with what the relay said kept reachable for support",
+			member_shown.contains(relay_refusal), member_shown)
+		var join_button := _button_with_text(member_screen, tr("PROBLEM_ROOM_JOIN"))
+		if join_button == null:
+			checks.check("the join offer is a button a player can press", false, member_shown)
+		else:
+			join_button.pressed.emit()
+			var join_screen := _expect_screen("the join offer opens the join screen", "JoinGame")
+			if join_screen != null:
+				var code_field := join_screen.get("code_field") as LineEdit
+				checks.check("...with the code field empty, because this phone cannot invent the new code",
+					code_field != null and String(code_field.text).is_empty(), str(code_field))
+
+	# The offers belong to a lost room and to nothing else: a refused story still gets its own way out.
+	App.report_problem("ui checks: a refusal with no room behind it", {
+		"story_id": STORY_ID, "kind": Session.REFUSAL_CATALOG,
+	})
+	var refusal := _expect_screen("a story refusal still opens the problem screen", "ProblemScreen")
+	if refusal != null:
+		var refusal_shown := " | ".join(_screen_texts(refusal))
+		checks.check("a story refusal is not dressed up as a room problem",
+			not refusal_shown.contains(tr("PROBLEM_ROOM_JOIN"))
+			and not refusal_shown.contains(tr("PROBLEM_ROOM_RETRY")), refusal_shown)
+		checks.check("...and keeps the retry that does fix it", refusal_shown.contains(tr("PROBLEM_RETRY")), refusal_shown)
+
+	# With nothing remembered there is nothing to press, and the app says that instead of dialling at
+	# nothing (OI-31).
+	Session.client._wanted_room.clear()
+	var refused := Session.retry_room()
+	checks.check("with no remembered room the app refuses rather than dialling at nothing",
+		not bool(refused["ok"]), String(refused.get("reason", "")))
+
+	Session.leave_play()
+	Session.client.leave_room()
+	Net.disconnect_from_server("ui checks: room offer check finished")
+	App.enter_menu()
+	OS.set_environment("ESCAPE_TOURS_SERVER", "")
+
+
+## Every button the screen built, so a check can press the one it expects a player to press.
+func _button_with_text(screen: ScreenBase, text: String) -> Button:
+	var queue: Array[Node] = [screen.content]
+	while not queue.is_empty():
+		var node: Node = queue.pop_back()
+		if node is Button and String((node as Button).text) == text:
+			return node as Button
+		for child in node.get_children():
+			queue.append(child)
+	return null
+
+
+func _scene_path_containing(fragment: String) -> String:
+	for key: Variant in App.SCENES:
+		var path := String(App.SCENES[key])
+		if path.contains(fragment):
+			return path
+	return ""
+
+
+## The reported bug: opening the hosting screen and pressing Create.
+func _check_host_screen() -> void:
+	var stored_name := Settings.player_name()
+	# Point the client at a port that refuses, so this check never depends on a relay running
+	# and never writes a relay address into the player's own settings.
+	OS.set_environment("ESCAPE_TOURS_SERVER", "ws://127.0.0.1:1")
+
+	var screen := App.create_game() as ScreenBase
+	if screen == null:
+		checks.check("the hosting screen loads when App routes to it", false, Router.load_error)
+		OS.set_environment("ESCAPE_TOURS_SERVER", "")
+		return
+	checks.check("the hosting screen loads when App routes to it", true, "")
+
+	var name_field := screen.get("name_field") as LineEdit
+	var story_field := screen.get("story_field") as LineEdit
+	var create_button := screen.get("create_button") as Button
+	if name_field == null or story_field == null or create_button == null:
+		checks.check(
+			"hosting screen exposes its name field, story field and Create button",
+			false,
+			"%s / %s / %s" % [str(name_field), str(story_field), str(create_button)]
+		)
+		OS.set_environment("ESCAPE_TOURS_SERVER", "")
+		return
+	checks.check("hosting screen exposes its name field, story field and Create button", true, "")
+
+	# This is where the crash was: the name cleaning the Create button runs.
+	name_field.text = "x".repeat(NAME_LIMIT * 3)
+	checks.check_eq("a long player name is truncated rather than rejected", String(screen.call("_clean_name")), "x".repeat(NAME_LIMIT))
+	name_field.text = ""
+	checks.check_eq("an empty name falls back to the player name", String(screen.call("_clean_name")), DevConfig.player_name())
+
+	story_field.text = STORY_ID
+	create_button.pressed.emit()
+
+	var feedback := String(screen.feedback_label.text)
+	var status := String(screen.status_label.text)
+	checks.check(
+		"pressing Create answers the player instead of failing silently",
+		not feedback.is_empty() or not status.is_empty(),
+		"feedback='%s' status='%s'" % [feedback, status]
+	)
+	checks.check(
+		"the hosting flow leaves no screen load error behind",
+		Router.load_error.is_empty(),
+		Router.load_error
+	)
+	checks.check(
+		"the app is still on a known screen after the Create press",
+		not Router.current_path().is_empty(),
+		"%s (%s)" % [Router.current_path(), App.state_name()]
+	)
+
+	if Session.in_room():
+		Session.leave_room()
+	Net.disconnect_from_server("ui checks finished")
+	OS.set_environment("ESCAPE_TOURS_SERVER", "")
+	Settings.set_player_name(stored_name)
+
+
+## Every registered puzzle type must build from real story data and produce an answer the
+## story accepts. This is also where the keypad hint and the digit limit get exercised.
+func _check_puzzle_views() -> void:
+	var loaded: Dictionary = Session.load_story(STORY_ID)
+	checks.check("the bundled story is available for the puzzle checks", bool(loaded["ok"]), String(loaded["reason"]))
+	if not bool(loaded["ok"]):
+		return
+	var story: Story = loaded["story"]
+
+	var host := PuzzleHost.new()
+	container.add_child(host)
+
+	for kind: String in PuzzleRegistry.kinds():
+		var step := _first_puzzle_step(story, kind)
+		if step == null:
+			print("note  [ui] no step in '%s' uses puzzle type '%s'" % [STORY_ID, kind])
+			continue
+
+		host.show_step(step)
+		var view := host.current_view as PuzzleBase
+		if view == null:
+			var reason := host.fallback_label.text if host.fallback_label != null else "no view and no explanation"
+			checks.check("puzzle '%s' builds its view" % kind, false, reason)
+			continue
+
+		checks.check("puzzle '%s' builds its view" % kind, true, "")
+		checks.check("puzzle '%s' was given its step" % kind, view.step == step, "%s vs %s" % [str(view.step), step.id])
+		checks.check("puzzle '%s' shows its prompt" % kind, not view.prompt_label.text.is_empty(), view.prompt_label.text)
+		_check_puzzle_answer(kind, step, view)
+
+	var typo := StoryStep.new()
+	typo.id = "check_step"
+	typo.kind = StoryStep.KIND_PUZZLE
+	typo.puzzle_type = "not_a_real_puzzle_type"
+	host.show_step(typo)
+	checks.check(
+		"an unknown puzzle type explains itself instead of showing a blank panel",
+		host.current_view == null and host.fallback_label != null,
+		"view=%s fallback=%s" % [str(host.current_view), str(host.fallback_label)]
+	)
+	host.queue_free()
+
+
+func _check_puzzle_answer(kind: String, step: StoryStep, view: PuzzleBase) -> void:
+	if kind == "count_entry":
+		view.input_field.text = ""
+		for digit in range(0, 9):
+			view.call("_on_digit", str(digit))
+		checks.check_eq(
+			"count keypad stops at the puzzle's own digit limit",
+			String(view.input_field.text).length(),
+			view.input_field.max_length
+		)
+		if ClassDB.class_has_integer_constant("LineEdit", "KEYBOARD_TYPE_NUMBER"):
+			var wanted := int(ClassDB.class_get_integer_constant("LineEdit", "KEYBOARD_TYPE_NUMBER"))
+			checks.check_eq(
+				"count keypad asks the platform for a numeric keyboard",
+				int(view.input_field.get_virtual_keyboard_type()),
+				wanted
+			)
+
+	var expected: Variant = step.verify.get("expected", null)
+	view.input_field.text = str(expected)
+	var answer: Variant = view.call("read_answer")
+	var result: Dictionary = AnswerChecker.check(step, answer)
+	checks.check(
+		"puzzle '%s' produces an answer the story accepts" % kind,
+		bool(result["ok"]),
+		"answer=%s method=%s" % [str(answer), String(step.verify.get("method", ""))]
+	)
+
+
+func _first_puzzle_step(story: Story, kind: String) -> StoryStep:
+	for chapter: StoryChapter in story.chapters:
+		for step_id: String in chapter.step_ids:
+			var step: StoryStep = story.step(step_id)
+			if step != null and step.is_puzzle() and step.puzzle_type == kind:
+				return step
+	return null

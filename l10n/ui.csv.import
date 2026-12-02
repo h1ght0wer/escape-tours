@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://doomnioxum3rs"
+
+[deps]
+
+files=["res://l10n/ui.en.translation", "res://l10n/ui.da.translation"]
+
+source_file="res://l10n/ui.csv"
+dest_files=["res://l10n/ui.en.translation", "res://l10n/ui.da.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

@@ -1,0 +1,346 @@
+# Outstanding issues
+
+Everything known to be unfinished, unproven or deliberately deferred, with the file to start from
+and what would close it. Priorities:
+
+- **blocker** - the app cannot be shipped to a phone without it.
+- **group** - group play can misbehave or fail in a way a player would notice.
+- **content** - story authoring or downloadable content is not trustworthy yet.
+- **robustness** - it works today and will hurt later.
+
+New entries: one per issue, keep the numbering, and link the ADR that explains the current behaviour.
+
+This file is not a wish list. It tracks what is broken, unfinished or unproven in what already exists.
+Ideas for things that do not exist yet live in `IDEAS.md` in the repo root, which the project owner
+fills in when they want an idea worked through.
+
+## Shipping blockers
+
+### OI-01 - no export presets for Android or iOS
+
+`export_presets.cfg` does not exist. Nothing has ever been built for a phone, so everything documented
+as "Android first, iOS second" is untested intent.
+
+*Close it:* add both presets (GL Compatibility, handheld orientation already set), take their version
+from `application/config/version` (already published, OI-13) so a story's `min_app_version` means
+something on a phone, and make `tools/run_checks.sh` the pre-export gate. Track the exported build's
+behaviour separately - the headless checks do not prove a phone build works.
+
+### OI-02 - real GPS has never been exercised
+
+`AndroidSensorProvider` and `IosSensorProvider` look for a native singleton
+(`GodotLocation`, `LocationPlugin`, `AndroidLocation`, `IOSLocation`) that no build in this repo
+provides. `-- --real-sensors` on a laptop proves only that the app degrades honestly.
+
+*Close it:* a Gradle-build export plugin implementing the three methods listed in
+`docs/sensors_and_permissions.md`, then a device test of the two behaviours that matter: a gate
+reading a teleported position immediately, and `inside_radius()` widening by half the reported
+accuracy. Until then no story claim about location gameplay is verified.
+
+### OI-03 - the permission rationale is authored but never shown
+
+`platform/sensors/permissions.gd` maps each permission to its Android manifest entries, iOS plist
+keys and a `rationale_text_id`. No screen renders that rationale, so the OS prompt arrives with no
+explanation - the one thing that makes people deny a location request.
+
+*Close it:* a pre-prompt screen or dialog that renders `rationale_text_id` before
+`Sensors.request_permission(capability)`, plus a settings path to re-ask after a denial.
+
+### OI-04 - iOS is a plan, not a path
+
+`ios/plugins/` is empty, the plist keys are listed in a doc, and `IosSensorProvider` has never run.
+Steps (`ACTIVITY_RECOGNITION` on Android) have no iOS equivalent documented.
+
+*Close it:* an iOS export preset plus a decision on which sensors iOS will actually serve in v1, and
+a `Capabilities` run on a device.
+
+## Group play
+
+### OI-05 - navigation has no real back stack
+
+`App.go()` always calls `Router.replace()`, so the stack is one deep and back from any sub-screen
+lands on the menu (ADR-0006). A flow like create game -> story picker -> back should land on create
+game.
+
+*Close it:* use `Router.push()` for forward navigation where a hierarchy exists, and update the back
+expectations in `tests/ui_checks.gd`, which encode the current behaviour on purpose.
+
+### OI-32 - a group whose relay restarted starts the story again at the first step
+
+ADR-0017 decided rooms are ephemeral, so this is the price of that decision rather than a bug: when the
+relay dies under a playing group, the phone that started the room re-hosts the same story, and
+`Session.start_group_play()` builds a fresh `StoryRuntime` - the group is back at step one under a new code.
+Every phone already wrote a `user://saves/<story_id>.json` on the way there (`Session.save_progress()` runs
+after each solved step and each advance in group play too), and group play never reads one: only
+`resume_saved()`, which is solo, loads a save. So the group's step exists on every phone in the room and
+nowhere the room can reach it.
+
+*Close it:* let the phone that recreates a room seed it from its own save - restore the runtime before
+`client.announce_started()`, which puts the recovered cursor under ADR-0015's existing rule that the host's
+cursor is the room's truth - and show it as its own `room_renewed` kind rather than a silent restart. It
+makes group play read a save for the first time, so OI-17 stops being latent, and ADR-0011's "group play does
+not depend on these files" has to be amended with it. Prove it by extending `tools/net_smoke.sh` scenario 3:
+the survivor re-hosts on the step it had reached, not the first one.
+
+### OI-08 - the relay is plain `ws://` with a room code as its only gate
+
+`Settings.relay_url()` accepts any `ws://` address and membership is proven only by knowing the
+six-character code. Fine on a private LAN (how it is used today), not on the public internet.
+
+*Close it:* `wss://` by default in a release build, a per-room token issued to the host, and a note
+in `docs/ops/running_locally.md` about what changes when a relay is public.
+
+### OI-10 - there is no hosted relay, and `services/` is empty
+
+`services/local/` and `services/ops/` contain nothing, so "run the relay" means running it on your own
+machine (`tools/run_server.sh`) and phones must reach it on the LAN.
+
+*Close it:* `services/ops/` holding the deployment recipe (process, port, TLS, systemd or container)
+and the limits that come with a shared server (`RelayGuard` constants, OI-08), or an explicit decision
+to keep group play LAN-only for v1.
+
+## Content and stories
+
+### OI-16 - most puzzle types are on the list, none are built
+
+`PuzzleRegistry.PLANNED` lists `choice`, `combination_lock`, `sequence`, `photo_task`,
+`compass_bearing`, `tilt_find`, `walk_steps`, `timed_search` and `group_vote`; only `count_entry` and
+`text_entry` exist. `photo_task` needs the permission UI (OI-03) and has never written to
+`user://photos/`; `group_vote` needs a relay round trip the protocol does not have - ADR-0015 gives the
+room facts and one host cursor, and a vote is neither.
+
+*Close it:* build them one at a time following `docs/puzzle_types.md`, each with a step in a story and
+a case in `tests/ui_checks.gd`, which already builds every registered type from real story data.
+
+### OI-27 - the `.pck` pack shape is never exercised
+
+`Catalog` accepts `"pack": "pck"`, `StoryPack.load_pack()` moves a verified pack to
+`user://stories/packs/` and mounts it, but no fixture `.pck` exists and no export preset can build one
+(OI-01), so the one sentence in `docs/ops/running_locally.md` that tells an author how to publish art
+and audio has never been followed. `tools/download_smoke.sh` proves the JSON half and the 404 half only.
+
+*Close it:* decide whether story packs are exported by a Godot preset or by a packaging script, build
+one fixture `.pck` under `tests/fixtures/remote/`, and add the install-and-play case to
+`tests/download_checks.gd` (ADR-0014).
+
+
+## Robustness
+
+### OI-17 - saves have no migration path
+
+`SaveStore` writes `schema_version: 1` and `load_progress()` returns whatever is on disk. If the runtime
+state shape changes, old saves are either loaded unchanged into a shape they do not fit or break a
+resume.
+
+*Close it:* a `SaveStore.migrate()` keyed on `schema_version`, a readable refusal for a newer version,
+and a corrupt-save case in `tests/engine_checks.gd` (ADR-0011). Group play does not read a save today
+(ADR-0017), which is the only reason this is latent; OI-32 - a group resuming from the host's save - is what
+would make a broken save cost a group its evening.
+
+### OI-18 - the checks ship inside the exported `.pck`
+
+`tools/` and `tests/` live in `res://`, so a phone build carries the check scenes, the net probe and the
+story lint. They are unreachable from the UI but reachable from the pack.
+
+*Close it:* export presets (OI-01) that exclude `tests/`, `tools/` and `docs/`, plus a check that a
+release pack contains no `res://tests/`.
+
+### OI-20 - a crash leaves no witness
+
+`Log` writes `user://logs/latest.log` on a clean quit, on the problem screen and via *Save diagnostics*.
+A hard crash, or a Godot-level error before any of those, leaves nothing behind - and that is exactly the
+file a remote tester can send.
+
+*Close it:* flush the ring buffer periodically and on unhandled script errors, and keep a rolling
+`user://logs/run-<n>.log` so the last session is recoverable.
+
+### OI-21 - lifecycle behaviour is untested where it matters
+
+`main/lifecycle.gd` saves on pause, focus-out, pre-delete and quit, and `Router.finish_fading()` kills
+pending tweens at exit. `tests/ui_checks.gd` proves the back path; nothing proves that a phone swiped
+away mid-puzzle resumes where it stopped.
+
+*Close it:* a device test matrix (pause, swipe away, incoming call, rotation) in `docs/ops/testing.md`,
+run once OI-01 exists.
+
+
+### OI-28 - a mounted story pack cannot be unmounted until the app restarts
+
+`ProjectSettings.load_resource_pack()` has no counterpart in this engine build (checked, not assumed -
+ADR-0013). If a `.pck` mounts and its story then fails validation, `StoryPack.unload()` and
+`LocalStoryStore.remove()` delete the pack file and the store's record, but `res://content/stories/<id>`
+stays visible to the session until restart. `Session.load_story()` still refuses it, so nothing plays,
+yet `Catalog` can list a story that no longer exists on disk.
+
+*Close it:* validate a pack before mounting it if a packaging path exists for that (OI-27), or have
+`Catalog` treat `StoryPack.loaded_pack_dir()` as provisional and drop it when the folder is gone.
+
+## Localisation, accessibility and polish
+
+### OI-22 - the localisation check proves keys and placeholders, not correctness
+
+`tests/l10n_checks.gd` proves every `tr()` key has an `en` and a `da` row, that both locales resolve, that
+no row is empty, and that the placeholders a row asks for match the other language's in count and order -
+the `"%s about %d steps"` against `"%d ... %s"` class of bug, which is a crash on a Danish phone rather
+than a typo. What it still cannot prove is that the Danish wording is right, or that a longer translation
+still fits a button.
+
+*Close it:* a manual Danish read-through of every screen - the wording is currently written by the person
+who wrote the code (ADR-0009) - plus the fit measurement OI-23 needs.
+
+### OI-23 - one fixed text scale
+
+`UiMetrics` fixes font sizes, button heights and margins for a 1080x1920 design with `canvas_items`
+stretch. There is no accessibility font-scaling path, no contrast pass, and long Danish strings are
+unproven on a small phone.
+
+*Close it:* a text-scale setting that `UiStyle` respects, and a measurement that a heading plus a body
+paragraph still fit the smallest supported viewport. `tests/ui_checks.gd` already builds every screen,
+so it is the place to measure.
+
+### OI-24 - the asset directories are empty on purpose
+
+`assets/art`, `assets/audio`, `assets/fonts`, `assets/shaders`, `assets/animations` and
+`assets/placeholders` hold nothing. `UiStyle` is code-only styling, so nothing has been tested against a
+real font, real icons or a real audio bus.
+
+*Close it:* when the first art and audio pass lands, add its metrics to `UiMetrics` and re-measure the
+screens (OI-23).
+
+### OI-25 - the CI entry points exist but nothing calls them
+
+`tools/run_checks.sh` and `tools/net_smoke.sh` are exit-code driven and time-boxed, and there is no
+pipeline configuration in the repository (this working copy is not even a git repository).
+
+*Close it:* a pipeline that runs `tools/run_checks.sh` on every change and `tools/net_smoke.sh` on any
+change under `net/`, with `$GODOT` pinned to the engine version the project is tested against
+(ADR-0010, ADR-0013).
+
+## Closed recently, so the history is not lost
+
+- Whether rooms are persisted was decided rather than drifted into (was OI-09): ADR-0017 makes a room a live
+  roster plus the latest cursor that dies with its members, the relay gains no file path, and a relay restart
+  is recovered by the room *code* - the phone that started the room starts it again under a new code
+  (`room_renewed` kind "recreated") while a member is told to ask whoever started it for that code. Persisting
+  a cursor was worked through and deferred behind a relay that outlives its group (OI-10): a restored room
+  needs a schema to migrate, a rule for what counts as stale, a `RoomCode.generate()` that knows restored
+  codes so a new group cannot take one, a store path the checks can point elsewhere (the problem OI-19 was
+  closed for), and a widening of what ADR-0001 lets the relay do. What the decision leaves behind - a group
+  back at step one - is tracked as OI-32.
+
+- A phone that loses its relay dials back instead of quitting (was OI-07): `ReconnectPolicy` owns the
+  schedule - six retries at 1, 2, 4, 8, 16 and 16 s, 47 s in total, inside the relay's own 120 s room
+  lifetime - `Net.keep_room_alive` is what separates "the player left" from "the connection died"
+  (`Net.want_room()`, set when `SessionClient` asks for a room and cleared by `leave_room()`), and a dial
+  that never completes counts as a loss after `Net.CONNECT_TIMEOUT_SECONDS` (8 s) instead of waiting
+  politely. While a retry is pending the client emits `reconnecting` rather than `closed`, so the play
+  screen's HUD and the lobby status line say "reconnecting, attempt 2 of 6" and a blip never sends a
+  playing group to the problem screen. `SessionClient` remembers the room it wants (`wanted_room()`) and
+  answers a successful dial with a `join_room` for that code - never a `create_room`, because starting a
+  room is the one thing only its first phone may do - reporting what came of it as `room_renewed`:
+  "rejoined" (the same room, the same code), "recreated" (the room was gone, so this phone started it
+  again under a new code the group has to be told) or "gone" (this phone was a member and may not restart
+  it). A member that comes back is put back on the step the group is on (`Session._sync_member_with_room`),
+  because the room moved on while this phone was away. `tests/relay_checks.gd::_check_reconnect_policy()`
+  proves the schedule, the give-up sentence and the leave-versus-loss difference;
+  `tests/ui_checks.gd::_check_reconnecting_is_not_a_dead_end()` proves what the screens say and that a real
+  give-up does reach the player; `tools/net_smoke.sh` scenario 2 drops a member's own socket inside a live
+  room and asserts it lands back in the same code and keeps playing, and scenario 3 kills the relay under a
+  playing host and asserts it notices, keeps dialling, asks for the code it remembered, takes the refusal,
+  and hosts the same story again in a room a second phone joins (ADR-0016, ADR-0015).
+- A phone that gave up on its room gets the room back as something to press (was OI-31):
+  `Session.room_loss(kind)` names a room loss the way `Session._refusal` names a refusal - `ROOM_LOSS_RETRY`
+  when this phone may press its own room again (the relay may still have it, or this phone is the one that
+  started it) and `ROOM_LOSS_NEW_CODE` when the room is gone and only whoever started it may start it again -
+  reading `SessionClient.wanted_room()`, which survives a give-up for exactly this reason. `App` reports a
+  give-up with those details, and `ProblemScreen` puts the room action where the story reload used to stand:
+  "Try room ABC-DE2 again" (`Session.retry_room()` over `SessionClient.retry_room()`, a `join` for the
+  remembered code with a whole fresh retry budget and never a `create_room`, except for a host whose create
+  never got a code back) or "Join a room with a code" for a member, which opens the join screen with the
+  code field empty because this phone cannot invent the new one. A member whose room is gone is taken there
+  by `room_renewed` kind "gone" instead of left on a lobby that will never fill, and the relay's own words
+  ("no room with code ABC-DE2") stay on the copyable detail line. `tests/ui_checks.gd` proves both offers,
+  where each one leads (`_check_a_gave_up_room_offers_a_way_back()`), and that a story refusal is not
+  dressed up as a room problem; `tools/net_smoke.sh` scenario 2 presses the offer over a real socket and
+  asserts the relay's answer leaves the phone in the room it was already in (ADR-0016, ADR-0017).
+- A refusal now says what could fix it (was OI-30): `Session._refusal` names the kind -
+  `REFUSAL_APP_VERSION`, `REFUSAL_DOWNLOAD` or `REFUSAL_CATALOG` - with the story id, `StoryLoader`
+  carries `needs_app_version` from `StoryValidator` so nobody has to read a sentence to know which
+  refusal it is, and `ProblemScreen` offers the one thing that helps: a Download button wired to
+  `Catalog.download_story` (which re-opens the story when it lands), an "update the app" line naming
+  this build, or "this relay's catalog does not carry it". A story that needs a newer app is never
+  offered as a download, because that would only be refused again. Refusing members are visible in the
+  room itself: `RoomSnapshot.note_refusal` marks them in the member list (cleared by their next fact),
+  and the lobby shows it (`LOBBY_CANNOT_PLAY`). `tests/engine_checks.gd` proves the kinds against an
+  installed story this app is too old for, `tests/download_checks.gd` proves the download kind against a
+  real downloadable catalog entry, `tests/relay_checks.gd` proves the mark reaches every phone, and
+  `tests/ui_checks.gd` proves what each screen offers (ADR-0014, ADR-0015).
+- A room no longer depends on a host that has stopped answering (was OI-29): `Room` records when the
+  host last moved the group and which member is waiting for it, `RoomManager::check_stalled_room()` hands
+  the room to the member that has been asking for `HOST_RESPONSE_SECONDS` (15 s) without a cursor
+  answering it, `RoomSnapshot.host_change_reason` carries *why* the host changed, and the app says it out
+  loud (`GROUP_HOST_NOW`, `GROUP_HOST_NOW_YOU`, `GROUP_HOST_STALLED`) in the lobby status line and on the
+  play screen's team feed (ADR-0015). A handover is not undone for `HANDOVER_COOLDOWN_SECONDS` (60 s), so
+  a phone that comes back cannot win the role straight back. `tests/relay_checks.gd::_check_host_stall()`
+  proves the request is held, that asking alone does not depose a host, that a cursor answers the request,
+  that the promoted member can then move the group while the old host is refused, and that the room is not
+  handed over twice; `tests/ui_checks.gd::_check_group_host_handover()` proves the sentences on both
+  screens.
+- Group progress no longer has a conflict, because it no longer has two writers (was OI-06): the host
+  owns the cursor, members own facts, and `RoomManager` refuses a cursor from anybody else
+  (ADR-0015). `tests/relay_checks.gd` proves a member's `step_advanced` and `game_started` are refused
+  and change nothing, and `tools/net_smoke.sh` proves it over a real socket - the guest's cursor attempt
+  comes back as "only the host moves the group", and the host's cursor arrives at the guest.
+- App versions are compared now (was OI-13): `application/config/version` is the app's version
+  (currently `0.2.0`), `AppVersion` compares it, `StoryValidator` refuses a story whose
+  `min_app_version` is newer, `StoryLoader` carries the version through, `Catalog` refuses such an entry
+  *before* downloading it, `tools/story_lint.gd` and `tools/schema_lint.gd` both check it, and the relay
+  refuses a client that does not announce `NetMsg.GROUP_PROTOCOL` (ADR-0015).
+- A room burst was measured instead of guessed at (was OI-26): a full room - 8 members, 7 solving the
+  same clue in one window - costs 7 member facts and 7 host cursors of 568 bytes each, against a limit
+  of 20 messages per 2 s per peer and 16 KiB per message. The host keeps 13 messages of headroom, so
+  nothing is coalesced and no constant was raised; `tests/relay_checks.gd::_check_burst()` prints and
+  asserts those numbers.
+- The headless suites no longer write into a developer's profile (was OI-19): `tools/run_checks.sh` and
+  `tools/net_smoke.sh` run with `XDG_DATA_HOME` pointed at a temp folder, like
+  `tools/download_smoke.sh` already did, so saves, settings, installs and `user://net_probe_code.txt`
+  from a CI run cannot appear in your own story store or menu.
+
+- Downloading a story is now exercised end to end (was OI-11): `tools/download_smoke.sh` serves
+  `tests/fixtures/remote/` with `python3 -m http.server` and runs `tests/download_checks.tscn` against
+  it - 39 assertions covering a good pack installing and playing, a wrong digest, a missing digest, an
+  id that is not a folder name, a file list that climbs out of the folder, a non-JSON file in a JSON
+  pack, a 404 pack, and no scratch left behind (ADR-0014).
+- A missing or wrong checksum is refused, not warned about (was OI-12): `Checksum.verify_download()`
+  is the strict path used for anything fetched over HTTP, `Checksum.matches()` stays the lenient path
+  for content that ships inside the app. A remote entry without `checksum_sha256` is refused before
+  anything is downloaded, and the reason lands in `Catalog.rejected_entries()`.
+- `content/schema/` holds a JSON Schema for `story.json`, `manifest.json` and `catalog.json` (was
+  OI-14), and `tools/schema_lint.tscn` fails when a schema enum and the engine constant it copies stop
+  agreeing - 84 checks, in `tools/run_checks.sh`.
+- A sensor gate with no fallback is refused by `StoryValidator` itself, in CI and on the phone (was
+  OI-15): `StoryConditions.SENSOR_RULES` names `inside_radius`, `steps_at_least` and `capability`, and
+  `tests/engine_checks.gd` asserts each one both ways (ADR-0008). The duplicated rule that used to sit
+  in `tools/story_lint.gd` is gone, so there is one owner of the rule.
+- A story that will not play here is refused **before** it is installed, and the reason is shown where
+  the player asked: `Session.load_story()` answers `refused: true`, `ScreenBase.report_load_failure()`
+  puts it on the problem screen, and the story browser keeps `Refused: <id>: <reason>` on its status
+  line (ADR-0009, ADR-0014).
+- `DirAccess.remove_absolute()` does not delete a folder that has contents in this engine build, which
+  left download scratch behind. `LocalStoryStore.remove_tree()` walks the tree instead, and
+  `tools/download_smoke.sh` asserts nothing survives (ADR-0013).
+- The hosting screen's Create button could not open a screen at all: `ui/screens/create_game.gd` called
+  a global `left(raw, 24)`, which GDScript 4 does not have. Fixed with `substr()`, and
+  `tests/ui_checks.gd` now presses that button in CI (ADR-0013).
+- `count_entry`'s numeric-keyboard request used a ClassDB constant lookup this engine does not have; it
+  is now a guarded lookup and cannot break the puzzle (ADR-0013).
+- The play screen opened blank whenever the runtime had already announced the step - auto-play, a hosted
+  room, a resumed save. It now paints from `Session.current_step_info()` (ADR-0005).
+- Leaving a story took one accidental back press, and the on-screen Back button left immediately while
+  the gesture asked first. Both now run through `App.handle_back()` and both need two presses, saving on
+  the way out (ADR-0006).
+- Screen fade tweens called back into freed nodes at quit. `Router` tracks its tweens and kills them in
+  `finish_fading()`, and fade callbacks take an instance id (ADR-0005).
+- `text_entry` rendered "turn left about 2%s" from a literal format string; the format is now a CSV row
+  (ADR-0009).
+

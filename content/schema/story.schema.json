@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://escape-tours.local/content/schema/story.schema.json",
+  "title": "Escape Tours story",
+  "description": "A walk story: chapters of steps, each step a text card, a puzzle, a manual confirmation or the ending. The client reads this file with JSON.parse_string and validates it with StoryValidator (engine/story/validators/story_validator.gd), which is the same code tools/story_lint.gd runs in CI and a phone runs at load time. This schema documents those rules for authors who edit the JSON by hand; the x-escape-tours block is checked against the engine constants by tools/schema_lint.gd so the two cannot drift apart.",
+  "type": "object",
+  "required": ["schema_version", "id", "entry", "chapters"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "enum": [1],
+      "description": "Story JSON format version. A client refuses a version it does not understand."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "description": "Globally unique story id. It becomes a folder name, so it may never contain a path separator or climb out of a folder."
+    },
+    "title": {
+      "type": ["string", "object"],
+      "description": "Story title, or {\"en\": \"...\", \"da\": \"...\"} for a translated title."
+    },
+    "entry": {
+      "type": "string",
+      "description": "Step id the story starts on. Cannot be the implicit terminal step 'end'."
+    },
+    "chapters": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/chapter" }
+    },
+    "min_app_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Oldest app version that can play this story, e.g. \"0.1.0\". A build older than this refuses the story and says why (ADR-0015)."
+    },
+    "notes": {
+      "type": "string",
+      "description": "Author note for whoever maintains the story. Never shown to a player."
+    }
+  },
+  "$defs": {
+    "chapter": {
+      "type": "object",
+      "required": ["id", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+        "title": { "type": ["string", "object"] },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/step" }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "description": "Unique across the whole story, not just the chapter."
+        },
+        "kind": { "type": "string", "enum": ["narrative", "puzzle", "confirm", "end"] },
+        "text_id": { "type": "string", "description": "Id into text/<locale>.json." },
+        "next": { "type": "string", "description": "Step id to move to, or \"end\" for the implicit terminal step." },
+        "puzzle": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "type": "string", "enum": ["count_entry", "text_entry"] },
+            "prompt_id": { "type": "string" }
+          }
+        },
+        "verify": {
+          "type": "object",
+          "required": ["method"],
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": ["equals", "count", "range", "sequence", "set_equals", "choice", "manual"]
+            },
+            "expected": {},
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "options": { "type": "array" },
+            "case_insensitive": { "type": "boolean" },
+            "trim": { "type": "boolean" }
+          }
+        },
+        "requires": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "always": { "type": "boolean" },
+            "flags": { "type": "object", "additionalProperties": { "type": "boolean" } },
+            "items": { "type": "array", "items": { "type": "string" } },
+            "inside_radius": {
+              "type": "object",
+              "required": ["target"],
+              "properties": {
+                "target": { "type": "string", "description": "A target id from content/targets/." },
+                "radius_m": { "type": "number" }
+              }
+            },
+            "capability": { "type": ["string", "array"], "items": { "type": "string" } },
+            "steps_at_least": { "type": "integer", "minimum": 1 },
+            "time_of_day": {
+              "type": "object",
+              "properties": {
+                "from": { "type": "string", "description": "24-hour local time, e.g. \"18:00\"." },
+                "to": { "type": "string" }
+              }
+            }
+          }
+        },
+        "fallback": {
+          "type": "object",
+          "required": ["mode"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "type": "string", "const": "manual_confirm" },
+            "text_id": { "type": "string" }
+          }
+        },
+        "hints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["text_id"],
+            "properties": { "text_id": { "type": "string" } }
+          }
+        },
+        "success": {
+          "type": "object",
+          "properties": {
+            "text_id": { "type": "string" },
+            "next": { "type": "string" },
+            "items": { "type": "array", "items": { "type": "string" } },
+            "flags": { "type": "object" }
+          }
+        },
+        "fail": {
+          "type": "object",
+          "properties": {
+            "text_id": { "type": "string" },
+            "next": { "type": "string" }
+          }
+        },
+        "clue": { "type": "object" },
+        "actions": { "type": "array" }
+      }
+    }
+  },
+  "x-escape-tours": {
+    "description": "Every value here is also written in the engine. tools/schema_lint.gd fails if a schema enum and the constant the code uses stop agreeing.",
+    "schema_versions": [1],
+    "story_id_pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+    "max_story_id_length": 32,
+    "app_version_pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+    "required_top_level": ["schema_version", "id", "entry", "chapters"],
+    "allowed_top_level": ["schema_version", "id", "title", "entry", "chapters", "min_app_version", "notes"],
+    "allowed_step_keys": ["id", "kind", "puzzle", "text_id", "next", "requires", "fallback", "hints", "verify", "success", "fail", "clue", "actions"],
+    "step_kinds": ["narrative", "puzzle", "confirm", "end"],
+    "puzzle_types": ["count_entry", "text_entry"],
+    "verify_methods": ["equals", "count", "range", "sequence", "set_equals", "choice", "manual"],
+    "require_rules": ["always", "flags", "items", "inside_radius", "capability", "steps_at_least", "time_of_day"],
+    "sensor_rules": ["inside_radius", "steps_at_least", "capability"],
+    "fallback_modes": ["manual_confirm"],
+    "terminal_step_id": "end",
+    "gate_rule": "A step that requires any sensor rule (inside_radius, steps_at_least, capability) must declare a fallback with mode manual_confirm. StoryValidator refuses the whole story otherwise, in CI and on the phone.",
+    "non_sensor_rules": ["always", "flags", "items", "time_of_day"],
+    "text_files": ["text/en.json", "text/<locale>.json"],
+    "notes": "Rules a phone can always answer - always, flags, items, time_of_day - need no fallback. Only a gate built on a sensor rule has to carry one."
+  }
+}

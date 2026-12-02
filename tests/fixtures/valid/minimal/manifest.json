@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "story_id": "minimal",
+  "version": 1,
+  "min_app_version": "0.1.0",
+  "locales": ["en"],
+  "players": { "min": 1, "max": 4 },
+  "difficulty": "easy",
+  "duration_min": 5,
+  "required_sensors": ["gps"],
+  "required_permissions": ["location"],
+  "fallbacks_allowed": true,
+  "targets_used": ["custom_house"],
+  "notes": "Offline install fixture for tests/engine_checks.gd: a story that installs and plays."
+}

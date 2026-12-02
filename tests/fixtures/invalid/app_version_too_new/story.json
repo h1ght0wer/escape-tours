@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "app_version_too_new",
+  "title": "App Version Fixture",
+  "min_app_version": "9.9.9",
+  "entry": "start",
+  "chapters": [
+    {
+      "id": "only",
+      "title": "Only Chapter",
+      "steps": [
+        {
+          "id": "start",
+          "kind": "narrative",
+          "text_id": "too_new.start",
+          "next": "end"
+        }
+      ]
+    }
+  ],
+  "notes": "Install fixture for the refusal checks: a story that is structurally fine but says this app is too old to play it (ADR-0015, ADR-0014)."
+}

@@ -1,0 +1,139 @@
+keys,en,da
+APP_TITLE,Escape Tours,Flugtture
+MENU_TAGLINE,Story escapes on the street you are standing on,Historie-flugtture ud for døren
+MENU_PLAY_STORIES,Play a story,Spil en historie
+MENU_CREATE_GAME,Host a group,Vær vært for en gruppe
+MENU_JOIN_GAME,Join with a code,Deltag med kode
+MENU_SETTINGS,Settings,Indstillinger
+MENU_RESUME,Resume your last story,Genoptag din sidste historie
+MENU_DEVICE_STATUS,Device,Enhed
+MENU_DEV_TOOLS,Developer tools,Udviklerværktøjer
+MENU_DEV_TELEPORT,Teleport to the first clue,Teleport til første spor
+MENU_DEV_TELEPORTED,Simulated position moved,Simuleret position flyttet
+MENU_DEV_TELEPORT_FAILED,That story has no registered target,Den historie har intet registreret mål
+MENU_DEV_DEBUG,Device info,Enhedsinfo
+MENU_DEBUG,Device info,Enhedsinfo
+SETTINGS_DEV,Developer,Udvikler
+SETTINGS_RELAY,Relay address,Serveradresse
+SETTINGS_RELAY_IN_USE,In use,I brug
+SETTINGS_RELAY_DONE,Relay address saved,Serveradresse gemt
+COMMON_BACK,Back,Tilbage
+COMMON_CONTINUE,Continue,Fortsæt
+COMMON_CONFIRM,We are here,Vi er her
+COMMON_HINT,Hint,Fif
+COMMON_CHECK_LOCATION,Check where we are,Tjek hvor vi er
+COMMON_START_GAME,Start game,Start spil
+COMMON_CANCEL,Cancel,Annuller
+COMMON_RETRY,Try again,Prøv igen
+COMMON_LOAD_FAILED,Story could not be started,Historien kunne ikke startes
+COMMON_HOST_ONLY,Only the host can start the story,Kun værten kan starte historien
+STORY_BROWSER_TITLE,Stories,Historier
+STORY_BROWSER_SUB,Pick a story to walk,Vælg en historie at gå
+STORY_BROWSER_REFRESH_REMOTE,Refresh remote list,Opdater fjernliste
+STORY_BROWSER_EMPTY,No stories installed yet,Ingen historier er installeret endnu
+STORY_BROWSER_PLAY,Play,Spil
+STORY_BROWSER_DOWNLOAD,Download,Hent
+STORY_BROWSER_INSTALLED,Installed,Installeret
+STORY_BROWSER_DOWNLOADABLE,Available,Kan hentes
+STORY_BROWSER_DOWNLOADING,Downloading...,Henter...
+STORY_BROWSER_DOWNLOADED,Story installed,Historie installeret
+STORY_BROWSER_MINUTES,%d min,%d min
+STORY_BROWSER_SENSORS,Sensors: %s,Sensorer: %s
+STORY_BROWSER_REFUSED,Refused: %s,Afvist: %s
+CREATE_GAME_TITLE,Host a group,Vær vært for en gruppe
+CREATE_GAME_SUB,Your phone leads and everyone follows the same story,Din telefon fører og alle følger den samme historie
+CREATE_GAME_PICK,Choose a story,Vælg en historie
+CREATE_GAME_NOT_INSTALLED,Not installed on this phone,Ikke installeret på denne telefon
+CREATE_GAME_STORY_ID,Story id,Historie-id
+CREATE_GAME_CREATE,Open the room,Åbn rummet
+CREATE_GAME_NEED_STORY,Pick a story first,Vælg en historie først
+CREATE_GAME_YOUR_NAME,Your name,Dit navn
+JOIN_GAME_TITLE,Join with a code,Deltag med kode
+JOIN_GAME_SUB,Ask the host for the six-character code,Spørg værten om den sekscifrede kode
+JOIN_GAME_CODE_PLACEHOLDER,ABC-123,ABC-123
+JOIN_GAME_JOIN,Join,Deltag
+JOIN_GAME_BAD_CODE,That code is not six letters or digits,Koden skal være seks bogstaver eller tal
+LOBBY_TITLE,Lobby,Lobby
+LOBBY_STORY,Story,Historie
+LOBBY_CODE_WAITING,Waiting for the room...,Venter på rummet...
+LOBBY_CODE_HINT,Say it out loud - three letters then three digits,Sig den højt - tre bogstaver og tre tal
+LOBBY_PLAYERS,Players,Spillere
+LOBBY_COPY_CODE,Copy code,Kopiér kode
+LOBBY_COPIED,Code copied,Kode kopieret
+LOBBY_LEAVE,Leave the room,Forlad rummet
+LOBBY_NOT_CONNECTED,Not connected to the relay,Ikke forbundet til serveren
+LOBBY_HOST,host,vært
+LOBBY_WAITING_FOR_HOST,Waiting for the host to start,Venter på at værten starter
+TEAM_ROOM_SIZE,Room %s has %d players,Rummet %s har %d spillere
+TEAM_JOINED,%s joined,%s er kommet til
+TEAM_LEFT,%s left,%s forlod rummet
+TEAM_STEP_SOLVED,%s solved a clue,%s løste et spor
+TEAM_STEP_FAILED,%s tried a wrong answer,%s prøvede et forkert svar
+TEAM_HINT_USED,%s asked for a hint,%s bad om et fif
+TEAM_FALLBACK_CONFIRMED,%s confirmed the group is at the location,%s bekræftede at gruppen er ved stedet
+TEAM_STORY_UNAVAILABLE,%s could not play this story: %s,%s kunne ikke spille denne historie: %s
+TEAM_STORY_REFUSED,This phone cannot play the story the host started,Denne telefon kan ikke spille den historie værten startede
+SETTINGS_TITLE,Settings,Indstillinger
+SETTINGS_YOUR_NAME,Your name,Dit navn
+SETTINGS_LANGUAGE,Language,Sprog
+SETTINGS_LANGUAGE_NOTE,Language changed,Sprog ændret
+SETTINGS_HINTS,Allow hints,Tillad fif
+SETTINGS_MOTION,Motion effects,Bevægelseseffekter
+SETTINGS_HAPTICS,Vibration,Vibration
+SETTINGS_SIMULATED_SENSORS,Simulated sensors,Simulerede sensorer
+SETTINGS_VOLUME,Sound,Lyd
+SETTINGS_RESET,Reset settings,Nulstil indstillinger
+SETTINGS_RESET_DONE,Settings reset,Indstillinger nulstillet
+SETTINGS_SAVE_LOGS,Save diagnostics,Gem diagnostik
+SETTINGS_LOGS_FAILED,Could not write the log file,Kunne ikke skrive logfilen
+PLAY_TITLE,Escape Tours,Flugtture
+GAME_FINISHED,Story complete,Historie færdig
+GAME_BACK_CONFIRM,Press back again to leave the story,Tryk tilbage igen for at forlade historien
+GAME_GATE_CLEARED,You are at the clue,I er fremme ved sporet
+GAME_NO_HINT_YET,This clue has no hints,Dette spor har ingen fif
+HUD_PLAYING_ALONE,Playing alone,Spiller alene
+PUZZLE_SUBMIT,Submit,Indsend
+PUZZLE_ANSWER_PLACEHOLDER,Your answer,Dit svar
+PUZZLE_TYPE_ANSWER_PLACEHOLDER,Type the answer,Skriv svaret
+PUZZLE_DIRECTION_AHEAD,straight ahead,lige frem
+PUZZLE_DIRECTION_LEFT,turn left,drej til venstre
+PUZZLE_DIRECTION_RIGHT,turn right,drej til højre
+PUZZLE_DIRECTION_BEHIND,behind you,bag dig
+PUZZLE_DIRECTION_STEPS,"%s about %d steps","%s cirka %d skridt"
+COMPLETE_TITLE,Story complete,Historie færdig
+COMPLETE_STATUS,Well walked,Godt gået
+COMPLETE_TRIES,Wrong answers,Forkerte svar
+COMPLETE_HINTS,Hints used,Brugte fif
+COMPLETE_PLAY_AGAIN,Play it again,Spil den igen
+COMPLETE_OTHER_STORY,Choose another story,Vælg en anden historie
+COMPLETE_MENU,Back to menu,Til menuen
+PROBLEM_TITLE,Something went wrong,Noget gik galt
+PROBLEM_STATUS,The story could not start,Historien kunne ikke starte
+PROBLEM_HINT,Your progress is saved. Retry or copy the message for support.,Din fremgang er gemt. Prøv igen eller kopiér beskeden til support.
+PROBLEM_RETRY,Try again,Prøv igen
+PROBLEM_COPY,Copy message,Kopiér besked
+PROBLEM_COPIED,Message copied,Besked kopieret
+SENSOR_SIMULATED,Sensors are simulated,Sensorer er simulerede
+PERMISSION_LOCATION_RATIONALE,This story uses your location to know when you have arrived at a clue,Denne historie bruger din position til at vide hvornår du er fremme ved et spor
+GROUP_HOST_NOW,"%s is now the host and moves the group","%s er nu værten og flytter gruppen"
+GROUP_HOST_NOW_YOU,"You are now the host and move the group","Du er nu værten og flytter gruppen"
+GROUP_HOST_STALLED,"the previous host stopped answering","den tidligere vært svarede ikke længere"
+PROBLEM_DOWNLOAD,"Download %s","Hent %s"
+PROBLEM_DOWNLOAD_HINT,"It is checked before it can be played.","Den bliver tjekket, før den kan spilles."
+PROBLEM_DOWNLOADING,Downloading the story...,Henter historien...
+PROBLEM_APP_VERSION,"This story needs a newer app than %s. Update the app, then try again.","Denne historie kræver en nyere app end %s. Opdater appen og prøv igen."
+PROBLEM_NOT_IN_CATALOG,"This relay's catalog does not carry that story. Refresh the story list, or ask whoever runs the relay to publish it.","Denne servers katalog indeholder ikke den historie. Opdater historielisten, eller få den, der driver serveren, til at offentliggøre den."
+PROBLEM_LINT_HINT,"%s is on this device and was still refused - run tools/story_lint for the full list of problems.","%s er på denne enhed og blev stadig afvist - kør tools/story_lint for hele listen med problemer."
+LOBBY_CANNOT_PLAY,cannot play this story,kan ikke spille denne historie
+NET_RECONNECTING,"Reconnecting to the relay, attempt %d of %d...","Genopretter forbindelsen til serveren, forsøg %d af %d..."
+NET_ROOM_REJOINED,"Back in room %s","Tilbage i rummet %s"
+NET_ROOM_RECREATING,"Room %s is gone. Starting it again with the same story...","Rummet %s er væk. Starter det igen med den samme historie..."
+NET_ROOM_RECREATED,"Room %s is gone. This phone started a new room: %s","Rummet %s er væk. Denne telefon startede et nyt rum: %s"
+NET_ROOM_GONE,"Room %s is gone. Ask whoever started it for a new code.","Rummet %s er væk. Spørg den der startede det, efter en ny kode."
+NET_ROOM_LOST,"Room %s is gone.","Rummet %s er væk."
+PROBLEM_STATUS_ROOM,The room could not be reached,Rummet kunne ikke nås
+PROBLEM_ROOM_RETRY,"Try room %s again","Prøv rummet %s igen"
+PROBLEM_ROOM_RETRY_UNKNOWN,Ask the relay for your room again,Bed serveren om dit rum igen
+PROBLEM_ROOM_RETRY_HINT,"It dials the relay again with the code this phone remembers.","Den ringer serveren op igen med den kode, denne telefon husker."
+PROBLEM_ROOM_JOIN,Join a room with a code,Tilslut et rum med en kode
+PROBLEM_ROOM_JOIN_HINT,"Only the phone that started a room can start it again - ask whoever started it for the new code.","Kun den telefon, der startede rummet, kan starte det igen - spørg den, der startede det, efter den nye kode."

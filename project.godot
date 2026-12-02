@@ -1,0 +1,57 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="escape-tours"
+; The version every story's `min_app_version` is compared against, and the version the relay logs for
+; each client (ADR-0015). Bump it in the same change that changes what the app understands about group
+; play, and raise RoomManager.MIN_GROUP_PROTOCOL with it.
+config/version="0.2.0"
+run/main_scene="res://main/main.tscn"
+config/features=PackedStringArray("4.6", "GL Compatibility")
+config/icon="res://icon.svg"
+; The Android back gesture is handled by main/lifecycle.gd so it can unwind the screen stack (and
+; save progress) instead of killing the app mid-story.
+config/quit_on_go_back=false
+
+[autoload]
+
+Log="*res://engine/diagnostics/log.gd"
+Settings="*res://main/settings.gd"
+Capabilities="*res://platform/capabilities.gd"
+Sensors="*res://platform/sensors/sensor_service.gd"
+Net="*res://net/client/net_client.gd"
+Catalog="*res://story_store/catalog_api.gd"
+Session="*res://main/game_session.gd"
+Router="*res://main/router.gd"
+App="*res://main/app_state.gd"
+
+[display]
+
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://l10n/ui.en.translation", "res://l10n/ui.da.translation")
+
+[rendering]
+
+rendering_device/driver.windows="d3d12"
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

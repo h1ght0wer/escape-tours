@@ -1,0 +1,179 @@
+# Running it locally
+
+## The app
+
+```bash
+godot --path .                        # editor: press F5
+godot --path . -- --dev               # run with developer tools visible
+```
+
+Headless (no window) - what CI uses:
+
+```bash
+godot --headless --path . --quit-after 900 -- --auto-play harbour_windows --auto-quit
+```
+
+`--` starts Godot's *user* arguments; `main/dev_config.gd` reads them:
+
+| Flag | Effect |
+| --- | --- |
+| `--dev` | Force developer tools on (default: on unless the build has the `release` feature). |
+| `--auto-play <story_id>` | Jump straight into a story. |
+| `--auto-join <CODE>` | Jump straight into a room. |
+| `--server ws://host:port` | Relay to use. Also `ESCAPE_TOURS_SERVER=...` or `user://dev_config.json`. |
+| `--name <name>` | Name announced in a room. |
+| `--real-sensors` | Refuse simulated sensors. |
+| `--quiet` | Quieter logging. |
+| `--catalog <url>` | Hosted catalog to offer in the story browser (*Refresh remote list*). `tools/download_smoke.sh` uses it against its own fixture server. Plain `http://` is accepted for a local test and logged, because a phone build refuses cleartext (ADR-0014). |
+
+## The relay
+
+```bash
+tools/run_server.sh                 # ws://0.0.0.0:9000
+PORT=9411 tools/run_server.sh
+```
+
+Then on the phone: **Settings -> Developer -> Relay address** (visible only in a dev build), or
+`--server ws://<address>:9000` on the command line. Find this machine's LAN address with:
+
+```bash
+ip -4 addr show scope global | grep inet
+```
+
+A phone and a laptop must be on the same network, and the port must not be blocked. In a release
+build the stored relay address is ignored: it can only be set by command line, environment or the
+compiled-in default.
+
+A client announces the group protocol it speaks (`NetMsg.GROUP_PROTOCOL`, currently 2) in `create_room`
+and `join_room`; a relay refuses an older app with "this relay needs group protocol 2 or newer - update
+the app". An old APK against a new relay therefore fails at the join screen instead of quietly fighting
+the host for the story cursor (ADR-0015). `application/config/version` is what a story's
+`min_app_version` is compared against, and the relay logs the version each client reports.
+
+The relay also decides *who holds the room*: on join, when the host disconnects, and when a member's
+request to move on has gone unanswered for 15 s (`RoomManager.HOST_RESPONSE_SECONDS`). Everyone is told
+through the member list they already see, and the app says it out loud - *Bo is now the host and moves
+the group* - because one writer means a writer that stops writing stops the room (ADR-0015).
+
+A room lives exactly as long as its members do (ADR-0017). The relay writes no room state anywhere: a room
+closes when its last member goes and is reaped after `ROOM_IDLE_TIMEOUT_S` (120 s) of silence. So restarting
+the relay means **"restart the room, not the game"** - the phone that started a room starts the same story
+again under a new code and says that code out loud, while a member is taken to the join screen to type in the
+one it is given (OI-31). Each phone's own
+`user://saves/` survives a restart, but group play does not read it (OI-32).
+
+
+## Verification
+
+```bash
+tools/run_checks.sh
+```
+
+runs, in order, against a throwaway `user://` (`XDG_DATA_HOME` points at a temp folder that the script
+deletes), so a CI run cannot leave a save, a setting or an installed story in your own profile:
+
+1. `godot --headless --import` - also regenerates `l10n/*.translation` from `l10n/ui.csv`.
+   `project.godot` lists those compiled files rather than the CSV: in this engine build the
+   runtime cannot load a `.csv` directly, only the `.translation` files the CSV import produces.
+   Author `l10n/ui.csv`, then re-import; do not hand-edit the `.translation` files.
+2. `tools/story_lint.tscn` - every story the app can see loads, validates, resolves its text
+   ids and puzzle types.
+3. `tools/schema_lint.tscn` - `content/schema/*.schema.json` still says what the engine's constants
+   and validators do, and the bundled story plus the fixtures pass both.
+4. `tests/engine_checks.tscn` - geo math, answer checking, story loading, a full playthrough,
+   a blocked gate plus its fallback, save/resume, join codes, the sensor-gate fallback rule,
+   checksums, story ids, unsafe paths, installs and refusals, app versions and what a refusal offers.
+5. `tests/relay_checks.tscn` - room lifecycle, host handover including a host that stops answering a
+   request, late joiners, rate limits, who in the room cannot play the story, and the rule that answers
+   never reach the relay.
+6. `tests/ui_checks.tscn` - every script compiles, every screen App can route to builds, navigation
+   and the back gesture behave, the Create button works, every puzzle type produces an answer its
+   story accepts, and a refused story ends on a screen that offers what could fix it.
+7. `tests/l10n_checks.tscn` - the CSV is imported, both locales resolve, and every `tr()` key in
+   the code has an `en` and a `da` row.
+
+```bash
+tools/net_smoke.sh
+```
+
+starts a real relay process and runs client probes against it (`tools/net_probe.tscn`) in three scenarios:
+create room and a second player joins, the host announces the start, the guest is refused when it tries to
+publish a cursor, the guest asks the host to continue, the host's cursor arrives at the guest (ADR-0015);
+then a member drops its own socket inside a room that is still playing and has to be back in the same room
+by the same code, on the step the group reached, and presses the room offer the problem screen offers without
+being moved out of the room (OI-31); then the relay is killed under a playing host and brought back on the same
+port, and the
+host must dial back in, ask for the code it remembers, accept that the room is gone and host the same story
+again for a second phone to join (ADR-0016). Exit code 0 means all three worked. Probes hand the join code
+to each other through `user://net_probe_code.txt`, which the script deletes first - inside the run's own
+temp profile, so your real one is untouched.
+
+```bash
+tools/download_smoke.sh
+```
+
+serves `tests/fixtures/remote/` with `python3 -m http.server` and runs `tests/download_checks.tscn`
+against it: a hosted catalog, a good loose JSON story pack that installs and plays, and the refusals
+that must never install - a wrong digest, a missing digest, an id that is not a folder name, a file
+list containing `..`, a non-JSON file in a JSON pack, a pack that 404s, and a story whose sensor gate
+has no fallback. `user://` for the run is a temp folder (`XDG_DATA_HOME`), so nothing it installs
+lands in your own story store. Re-publish the fixture digests with `tools/fixture_checksums.sh` after
+editing a fixture file.
+
+## Files the app writes
+
+Everything user-generated goes to `user://` because `res://` is read-only in an exported build:
+
+| Path | Contents |
+| --- | --- |
+| `user://settings.cfg` | Settings screen values. |
+| `user://saves/<story_id>.json` | Per-story save (runtime state + progress summary). Delete this file (or the whole `saves/` folder) to start a story from scratch. |
+| `user://logs/latest.log` | Written by *Save diagnostics* or whenever a run ends in a problem. |
+| `user://stories/<story_id>/` | A story installed from a downloaded pack: `story.json`, `manifest.json`, `text/*.json` (ADR-0014). |
+| `user://stories/index.json` | The local story index: id, published checksum, version, source url, install time. |
+| `user://stories/packs/<story_id>.pck` | A verified `.pck` kept after install, so a story bought from a hosted catalog still loads next launch. |
+| `user://tmp/` | Download scratch only: `remote_catalog.json` and `<story_id>/` or `<story_id>.pck` while a download is in flight. Cleared when a download is refused. |
+| `user://photos/` | Photo evidence from `photo_task`-style steps. |
+| `user://dev_config.json` | Optional dev overrides, e.g. `{"server_url": "ws://192.168.1.20:9000"}`. |
+| `user://dev_sensors.json` | Simulated starting position/heading/steps. |
+| `user://net_probe_code.txt` | Written by the host probe so the guest probe knows which room to join. |
+
+`user://` on Linux is `~/.local/share/godot/app_userdata/escape-tours/`, on Windows
+`%APPDATA%\Godot\app_userdata\escape-tours`, on Android the app's private storage.
+
+## Authoring a story
+
+Copy `content/stories/harbour_windows/` and edit:
+
+- `story.json` - `schema_version`, `id`, `title`, `entry`, chapters and steps. A step's
+  `requires` gates progression (`always`, `flags`, `items`, `inside_radius`, `capability`,
+  `steps_at_least`, `time_of_day`), `verify` declares how the answer is checked, `fallback` is what
+  happens when the device cannot answer. A gate on `inside_radius`, `capability` or `steps_at_least`
+  **must** declare `{"mode": "manual_confirm"}` or the story is refused (ADR-0008).
+- `manifest.json` - version, locales, sensors and permissions the story needs, duration, players.
+- `text/en.json`, `text/da.json` - every `text_id` referenced by the story. `tools/run_checks.sh`
+  fails if one is missing.
+- Targets a story gates on must exist in `content/targets/real_world_targets.json`.
+
+`content/schema/story.schema.json`, `manifest.schema.json` and `catalog.schema.json` are the
+machine-readable version of the same rules, and `tools/schema_lint.tscn` fails if they and the engine
+stop agreeing. `tools/story_lint.tscn` runs the same validator a phone runs.
+
+Bundled stories stay in `res://`. A story that arrives from a catalog installs into
+`user://stories/<story_id>/`: publish the sha256 of its `story.json` (`sha256sum story.json`) in the
+catalog entry, or the app refuses it and says why (ADR-0014). A loose folder of JSON can be served by
+any web server - that is what `tools/download_smoke.sh` does with `tests/fixtures/remote/`. Art and
+audio need a `.pck`, which nothing can build yet (OI-27).
+
+## Not built yet
+
+`docs/design/outstanding_issues.md` is the tracked list. The ones that affect running it locally:
+
+- Export presets for Android/iOS, and the Gradle-build plugin that provides real GPS (OI-01, OI-02;
+  see `docs/sensors_and_permissions.md` for what the wrapper expects).
+- The permission rationale UI shown before the OS asks (OI-03).
+- A hosted relay: `services/` is an empty placeholder, so today the relay is the one you start
+  yourself (OI-10).
+- A `.pck` story pack: the JSON download path is proven by `tools/download_smoke.sh`; nothing can
+  build or test a Godot pack yet (OI-27).
+- Audio and art in `assets/` are empty directories on purpose (OI-24).

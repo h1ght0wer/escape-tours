@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "notes": "Named real-world places stories can point at. Coordinates are development placeholders for the demo story; replace them with surveyed meeting points before shipping a story.",
+  "targets": {
+    "custom_house": {
+      "label": "Custom House",
+      "latitude": 55.69065,
+      "longitude": 12.57221,
+      "radius_m": 60,
+      "meeting_point": "The brick building at the water, on the harbour side",
+      "hint": "Count the windows on the harbour facade, on the floors above the ground level"
+    },
+    "harbour_clock": {
+      "label": "The Harbour Clock",
+      "latitude": 55.69155,
+      "longitude": 12.57089,
+      "radius_m": 35,
+      "meeting_point": "By the clock, near the bridge",
+      "hint": "Read what is written under the clock face"
+    },
+    "old_warehouse": {
+      "label": "The Old Warehouse",
+      "latitude": 55.69281,
+      "longitude": 12.56912,
+      "radius_m": 45,
+      "meeting_point": "The gabled warehouse door",
+      "hint": "The number above the door is part of the combination"
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://escape-tours.local/content/schema/catalog.schema.json",
+  "title": "Escape Tours story catalog",
+  "description": "The list of stories a device may offer: res://content/catalog.json inside the app, and a hosted catalog with the same shape plus download URLs and checksums. A remote entry is only offered when it publishes the sha256 of its own story.json - a story that cannot prove what it is does not get downloaded, and the reason is reported instead (ADR-0014).",
+  "type": "object",
+  "required": ["schema_version", "stories"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "integer", "enum": [1] },
+    "updated": { "type": "string", "description": "Date the catalog was generated, for whoever maintains it." },
+    "notes": { "type": "string" },
+    "stories": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "required": ["id", "title", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "description": "The story id. It becomes a folder name under user://stories/, so a catalog entry is not allowed to name a path."
+        },
+        "title": { "type": ["string", "object"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "schema_version": { "type": "integer", "enum": [1] },
+        "bundled": { "type": "boolean" },
+        "installed": { "type": "boolean" },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "duration_min": { "type": "integer", "minimum": 1 },
+        "players": { "type": "object" },
+        "locales": { "type": "array", "items": { "type": "string" } },
+        "required_sensors": { "type": "array", "items": { "type": "string" } },
+        "targets_used": { "type": "array", "items": { "type": "string" } },
+        "checksum_sha256": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{64})?$",
+          "description": "sha256 of this entry's story.json, lowercase hex. Empty means \"not published\", which is allowed for content that ships inside the app and refused for anything fetched over HTTP."
+        },
+        "min_app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "description": "The oldest app build that can play this story. An entry that needs a newer app than this one is refused before its files are fetched, and the reason is shown (ADR-0015). It must match the story.json field of the same name."
+        },
+        "url": { "type": "string", "description": "Absolute http(s) URL of the .pck for a pack entry." },
+        "pack": { "type": "string", "enum": ["pck", "files"], "description": "How the story arrives. Omit it and the client infers from url or base_url plus files." },
+        "base_url": { "type": "string", "description": "Folder the files are served from, absolute or relative to the catalog itself." },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/ -]+\\.json$"
+          },
+          "description": "Relative JSON paths inside the story folder. A files pack carries JSON only; art and audio need a .pck."
+        },
+        "notes": { "type": "string" }
+      }
+    }
+  },
+  "x-escape-tours": {
+    "description": "Checked against the code by tools/schema_lint.gd. The gate that decides whether an entry may be downloaded is Catalog._entry_problem() in story_store/catalog_api.gd.",
+    "catalog_file_name": "catalog.json",
+    "story_id_pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+    "checksum_pattern": "^([0-9a-f]{64})?$",
+    "app_version_pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+    "required_remote_fields": ["id", "checksum_sha256"],
+    "pack_kinds": ["pck", "files"],
+    "pack_extensions": ["pck"],
+    "scratch_dir": "user://tmp",
+    "installed_dir": "user://stories",
+    "installed_pack_dir": "user://stories/packs",
+    "rules": [
+      "An id that is not a usable folder name is refused before anything is fetched.",
+      "A remote entry must publish checksum_sha256; missing, malformed or mismatched means refused.",
+      "A files pack lists JSON only, and no listed path may climb out of the story folder.",
+      "An entry whose min_app_version is newer than this app is refused before anything is fetched.",
+      "A downloaded story is validated before it is installed, so a story this build cannot play is refused and the reason is shown.",
+      "A refused download leaves nothing behind: download scratch is cleared and no install is registered.",
+      "A refusal is reported to the player and recorded in Catalog.rejected_entries() for whoever published the catalog."
+    ]
+  }
+}

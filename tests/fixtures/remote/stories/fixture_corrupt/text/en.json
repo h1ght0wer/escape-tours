@@ -1,0 +1,8 @@
+{
+  "fixture.start": "A fixture arrived over HTTP.",
+  "fixture.count": "Show me your camera, then carry on.",
+  "fixture.answer": "The answer is the name of this story.",
+  "fixture.answer.prompt": "What is this story called?",
+  "fixture.answer.win": "Correct.",
+  "fixture.answer.fail": "Not yet."
+}
