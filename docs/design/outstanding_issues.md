@@ -86,9 +86,11 @@ nowhere the room can reach it.
 *Close it:* let the phone that recreates a room seed it from its own save - restore the runtime before
 `client.announce_started()`, which puts the recovered cursor under ADR-0015's existing rule that the host's
 cursor is the room's truth - and show it as its own `room_renewed` kind rather than a silent restart. It
-makes group play read a save for the first time, so OI-17 stops being latent, and ADR-0011's "group play does
-not depend on these files" has to be amended with it. Prove it by extending `tools/net_smoke.sh` scenario 3:
-the survivor re-hosts on the step it had reached, not the first one.
+makes group play read a save for the first time, which is why the save shape was given a version and a
+migration path first (was OI-17): a host whose save this build cannot read has to hand the group a refusal,
+not a wrong step. ADR-0011's "group play does not depend on these files" has to be amended with it. Prove it
+by extending `tools/net_smoke.sh` scenario 3: the survivor re-hosts on the step it had reached, not the first
+one.
 
 ### OI-08 - the relay is plain `ws://` with a room code as its only gate
 
@@ -133,17 +135,6 @@ one fixture `.pck` under `tests/fixtures/remote/`, and add the install-and-play 
 
 
 ## Robustness
-
-### OI-17 - saves have no migration path
-
-`SaveStore` writes `schema_version: 1` and `load_progress()` returns whatever is on disk. If the runtime
-state shape changes, old saves are either loaded unchanged into a shape they do not fit or break a
-resume.
-
-*Close it:* a `SaveStore.migrate()` keyed on `schema_version`, a readable refusal for a newer version,
-and a corrupt-save case in `tests/engine_checks.gd` (ADR-0011). Group play does not read a save today
-(ADR-0017), which is the only reason this is latent; OI-32 - a group resuming from the host's save - is what
-would make a broken save cost a group its evening.
 
 ### OI-18 - the checks ship inside the exported `.pck`
 
@@ -227,6 +218,21 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
 (ADR-0010, ADR-0013), and a remote the repository is pushed to so that pipeline has somewhere to run.
 
 ## Closed recently, so the history is not lost
+
+- A save names the shape it is written in, and a shape this build cannot read is refused rather than
+  overwritten (was OI-17): `SaveStore.SCHEMA_VERSION` is what a save declares, `migrate()` walks an older file
+  up through the `_upgrade_to()` steps and fills what that file never wrote, and anything newer - or a field of
+  the wrong kind, or a file naming a different story - is refused with a reason that says which of those it is.
+  A refusal never deletes (ADR-0014), and this is where that rule earns its keep: `can_overwrite()` is what
+  stops the automatic writes - pause, focus-out, quit, a solved step - from putting a step-one story over a
+  file this build cannot read, and `Session.resume_saved()` reads the save before it starts anything, so a
+  failed resume leaves no runtime that would save over it. The only way an unreadable save goes is the player
+  pressing *Start again and discard the unreadable save* on the problem screen
+  (`Session.discard_unreadable_save()`, which refuses when the save reads fine).
+  `tests/engine_checks.gd::_check_save_shapes()` proves the migration, each refusal, the blocked overwrite and
+  the file surviving both; `tests/ui_checks.gd::_check_an_unreadable_save_says_so()` walks the menu's Resume
+  button, the screen's wording, and the discard starting the story at its first step. Group play still does
+  not read a save (ADR-0017); OI-32 is what changes that, and it is the reason this was closed first.
 
 - Whether rooms are persisted was decided rather than drifted into (was OI-09): ADR-0017 makes a room a live
   roster plus the latest cursor that dies with its members, the relay gains no file path, and a relay restart

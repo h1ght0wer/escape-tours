@@ -22,14 +22,16 @@ SCHEMA LINT OK (84 checks)                content/schema/*.schema.json still say
                                           StoryValidator, StoryConditions, AnswerChecker,
                                           PuzzleRegistry, Catalog, LocalStoryStore and AppVersion do,
                                           and the fixtures prove both
-PASS  [engine] 274 checks                 geo math and its inverse, targets, every answer
+PASS  [engine] 304 checks                 geo math and its inverse, targets, every answer
                                           method, story loading in en+da, a full playthrough,
-                                          a blocked gate plus its fallback, save/resume, join
-                                          codes, the sensor-gate rule, the debug sensor inputs
-                                          a PC run is played with, checksums, story ids,
-                                          unsafe paths, installs and refusals, app versions
-                                          and what each refusal offers instead,
-                                          group facts applied to a runtime
+                                          a blocked gate plus its fallback, save/resume, the
+                                          save shape - migration, refusal of a newer or broken
+                                          file, and a file that an automatic write may not
+                                          overwrite - join codes, the sensor-gate rule, the
+                                          debug sensor inputs a PC run is played with,
+                                          checksums, story ids, unsafe paths, installs and
+                                          refusals, app versions and what each refusal offers
+                                          instead, group facts applied to a runtime
 PASS  [relay] 167 checks                  room lifecycle, host handover, late joiners,
                                           rate limits, answers never relayed, cursor ownership
                                           (a member cannot move the group), the group-protocol
@@ -37,16 +39,18 @@ PASS  [relay] 167 checks                  room lifecycle, host handover, late jo
                                           the room, who in the room cannot play the story, the
                                           reconnect schedule a dropped phone follows, and a
                                           measured full-room burst
-PASS  [ui] 224 checks                     every script compiles, every screen builds,
+PASS  [ui] 243 checks                     every script compiles, every screen builds,
                                           the Create button works, puzzles answer correctly,
                                           a member who cannot play the host's story ends on
-                                          the problem screen with the reason and an offer,
-                                          a handover says who moves the group, a phone that
-                                          is dialling its relay back says so on the screen it
-                                          is already on, a phone that gave up on a room is
-                                          offered that room or the join screen, and the play
-                                          screen's debug sensor panel moves the position a gate
-                                          measures without leaving the story
+                                          the problem screen with the reason and an offer, a
+                                          save this build cannot read says so on the problem
+                                          screen and is only removed by the button that
+                                          discards it, a handover says who moves the group, a
+                                          phone that is dialling its relay back says so on the
+                                          screen it is already on, a phone that gave up on a
+                                          room is offered that room or the join screen, and
+                                          the play screen's debug sensor panel moves the
+                                          position a gate measures without leaving the story
 PASS  [l10n] 8 checks                     CSV imported, en+da resolve, every tr() key has a
                                           row in both languages, no row is empty, and a
                                           formatted string asks for the same placeholders in
@@ -104,7 +108,10 @@ Full manual pass through the bundled story (`harbour_windows`):
 6. The complete screen appears and the save is written. Quit and relaunch: *Resume* returns to the
    saved position (`user://saves/harbour_windows.json`).
 7. Delete that file (Linux: `~/.local/share/godot/app_userdata/escape-tours/saves/`) to replay from
-   the start.
+   the start. Break it instead - put text that is not JSON in it - and *Resume* must refuse: the problem
+   screen names the file, offers no story reload because a reload cannot fix a save, leaves the file alone,
+   and the only thing that clears it is *Start again and discard the unreadable save*, which starts the
+   story at its first step (OI-17).
 8. Leaving a story: back during play takes two presses - the first shows *Press back again to leave
    the story*, the second returns to the menu with the run saved. Back on any other screen goes to
    the menu; back on the menu quits the app (that is what `quit_on_go_back=false` plus

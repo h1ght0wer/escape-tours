@@ -17,6 +17,8 @@ var download_button: Button
 var _download_story_id: String = ""
 ## True when this screen found something to press about a room, which is what the story reload is not.
 var _room_action := false
+## True when the thing that failed is a save file rather than a story, which needs its own offer (OI-17).
+var _save_action := false
 
 
 func build() -> void:
@@ -29,8 +31,14 @@ func build() -> void:
 	var message_label := UiStyle.label(message, UiMetrics.FONT_H2, UiStyle.BAD)
 	add_control(message_label)
 
-	# The most common cause of a blocked story is a bad story file, so offer the lint tool.
-	add_control(UiStyle.muted(tr("PROBLEM_HINT")))
+	# The most common cause of a blocked story is a bad story file, so offer the lint tool. A save that
+	# cannot be read is the opposite case - the story is fine, the file is not - so it names the file
+	# instead of telling the player their progress is safe (ADR-0011, OI-17).
+	_save_action = bool(params.get("save_problem", false))
+	if _save_action:
+		add_control(UiStyle.muted(tr("PROBLEM_SAVE_HINT") % SaveStore.save_path(String(params.get("story_id", "")))))
+	else:
+		add_control(UiStyle.muted(tr("PROBLEM_HINT")))
 
 	if not details.is_empty():
 		details_label = UiStyle.muted(details)
@@ -38,8 +46,13 @@ func build() -> void:
 		add_control(details_label)
 
 	# A reason with nothing to press is a dead end, so the screen offers the one thing that could fix
-	# it. Which one that is was decided by `Session._refusal`, which knows all three facts (OI-30).
-	_offer_way_out(String(params.get("kind", Session.REFUSAL_NONE)), String(params.get("story_id", "")))
+	# it. Which one that is was decided by `Session._refusal`, which knows all three facts (OI-30) - except
+	# when what failed is a save file, which is neither downloadable nor an authoring problem (OI-17).
+	var refused_story_id := String(params.get("story_id", ""))
+	if _save_action:
+		_offer_save_way_out(refused_story_id)
+	else:
+		_offer_way_out(String(params.get("kind", Session.REFUSAL_NONE)), refused_story_id)
 
 	# A lost room is a different problem from a refused story, and it gets its own offer: press the room
 	# again, or join a code somebody has just read out (ADR-0016, OI-31).
@@ -47,9 +60,9 @@ func build() -> void:
 
 	add_spacer()
 
-	# Reloading a story is not what fixes a room, so the story retry only stands on its own when the
-	# screen has no room action to put first.
-	if not _room_action:
+	# Reloading a story is not what fixes a room, and re-running a resume is not what fixes a save this
+	# build cannot read, so those retries only stand when the screen has nothing else to offer.
+	if not _room_action and not _save_action:
 		var retry_button := UiStyle.button(tr("PROBLEM_RETRY"), true)
 		retry_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		retry_button.pressed.connect(_on_retry)
@@ -64,7 +77,12 @@ func build() -> void:
 	menu_button.pressed.connect(App.enter_menu)
 	add_control(menu_button)
 
-	set_status(tr("PROBLEM_STATUS_ROOM") if _room_action else tr("PROBLEM_STATUS"))
+	if _room_action:
+		set_status(tr("PROBLEM_STATUS_ROOM"))
+	elif _save_action:
+		set_status(tr("PROBLEM_STATUS_SAVE"))
+	else:
+		set_status(tr("PROBLEM_STATUS"))
 
 
 func go_back() -> void:
@@ -117,6 +135,32 @@ func _offer_room_way_out() -> void:
 			add_control(join_button)
 			add_control(UiStyle.muted(tr("PROBLEM_ROOM_JOIN_HINT")))
 			_room_action = true
+
+
+## The way out of a save this build cannot read (ADR-0011, OI-17). Neither a download nor a story lint has
+## anything to do with it. Removing the file is the only way the story can be started again, so it stands as
+## a button and is never done by itself.
+func _offer_save_way_out(story_id: String) -> void:
+	var discard_button := UiStyle.button(tr("PROBLEM_DISCARD_SAVE"), true)
+	discard_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	discard_button.pressed.connect(_on_discard_save.bind(story_id))
+	add_control(discard_button)
+	add_control(UiStyle.muted(tr("PROBLEM_DISCARD_HINT") % story_id))
+
+
+func _on_discard_save(story_id: String) -> void:
+	var discarded := Session.discard_unreadable_save(story_id)
+	if not bool(discarded["ok"]):
+		set_feedback(String(discarded["reason"]), false)
+		return
+	# The player pressed "start again", so the story is started again - from its first step, on a save this
+	# build can write and read.
+	var started := Session.start_solo(story_id)
+	if not bool(started["ok"]):
+		report_load_failure(started)
+		return
+	App.select_story(story_id)
+	App.open_play()
 
 
 func _on_room_retry() -> void:

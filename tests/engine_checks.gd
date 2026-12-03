@@ -18,6 +18,7 @@ func _ready() -> void:
 	_check_playthrough()
 	_check_gate_blocked_and_fallback()
 	_check_save_resume()
+	_check_save_shapes()
 	_check_codes()
 	_check_validator_rules()
 	_check_story_store_rules()
@@ -729,3 +730,125 @@ func _check_debug_aids_refused_on_real_sensors() -> void:
 	checks.check("the simulated provider comes back when the setting does", Sensors.can_answer("gps"), Sensors.summary())
 	checks.check("and the dev aids answer again", Sensors.dev_teleport_to("custom_house"))
 	checks.check("so a gate can be measured again", bool(Sensors.inside_radius("custom_house", 60.0).get("ok", false)))
+
+
+## OI-17: a save names the shape it is written in. An older shape is migrated, a newer one is refused, a
+## broken one is refused with a reason, and nothing an app does on its own - a pause, a quit, a solved step -
+## is allowed to overwrite a file this build cannot read.
+func _check_save_shapes() -> void:
+	const story_id := "save_shape_checks"
+	var path := SaveStore.save_path(story_id)
+	var state := {
+		"story_id": story_id,
+		"step_id": "code_word",
+		"flags": {"seen_door": true},
+		"items": ["brass_key"],
+		"solved": ["harbour_entry"],
+		"tries": {"harbour_entry": 1},
+		"history": ["harbour_entry"],
+		"fallback_applied": {},
+		"finished": false,
+	}
+	var progress := {"solved": 1, "total": 3, "wrong_answers": 0, "hints_used": 0}
+	SaveStore.clear_save(story_id)
+
+	checks.check("a save written by this build is written", SaveStore.save_progress(story_id, state, progress))
+	var current := SaveStore.read_save(story_id)
+	checks.check("a v1 save reads back", bool(current["ok"]), String(current.get("reason", "")))
+	checks.check_eq("...naming the shape this app writes", int(current["schema_version"]), SaveStore.SCHEMA_VERSION)
+	checks.check("...with the items it saved",
+		((current["state"] as Dictionary).get("items", []) as Array).has("brass_key"), str(current["state"]))
+	checks.check("...and the progress counters it saved",
+		int((current["progress"] as Dictionary).get("solved", 0)) == 1, str(current["progress"]))
+
+	# A file written before a save named its own version: the same shape with the field missing. This is the
+	# upgrade case - a phone keeps the saves it already has.
+	_write_raw_save(story_id, JSON.stringify({
+		"story_id": story_id, "saved_at": 1700000000.0, "state": state,
+	}))
+	var legacy := SaveStore.read_save(story_id)
+	checks.check("a save without a version is migrated rather than refused", bool(legacy["ok"]), String(legacy.get("reason", "")))
+	checks.check_eq("...and is reported at the shape this app writes", int(legacy["schema_version"]), SaveStore.SCHEMA_VERSION)
+	checks.check("...keeping the state it does hold",
+		((legacy["state"] as Dictionary).get("items", []) as Array).has("brass_key"), str(legacy["state"]))
+	checks.check("...filling the field that file never wrote", (legacy["progress"] as Dictionary) is Dictionary)
+	checks.check_eq("...and reading a JSON number as the number the shape asks for", int(legacy["saved_at"]), 1700000000)
+
+	# Newer than this app: refused, reported by both versions, and left exactly where it was.
+	_write_raw_save(story_id, JSON.stringify({
+		"schema_version": SaveStore.SCHEMA_VERSION + 1,
+		"story_id": story_id,
+		"saved_at": 1700000000,
+		"state": state,
+		"progress": progress,
+		"somewhere_newer": {"kept": true},
+	}))
+	var newer := SaveStore.read_save(story_id)
+	checks.check("a save from a newer shape is refused", not bool(newer["ok"]), str(newer))
+	checks.check("...saying it is the newer one", String(newer["reason"]).contains("newer"), String(newer.get("reason", "")))
+	checks.check("an automatic save refuses to overwrite it", not SaveStore.save_progress(story_id, state, progress))
+	checks.check("...so the newer file is still on disk", FileAccess.file_exists(path))
+	var untouched: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	checks.check_eq("...still at its own version", int((untouched as Dictionary).get("schema_version", 0)), SaveStore.SCHEMA_VERSION + 1)
+	checks.check("...still carrying the field this build does not know",
+		(untouched as Dictionary).has("somewhere_newer"), str(untouched))
+
+
+
+	# A file that is not a save at all.
+	_write_raw_save(story_id, "{ this was never JSON")
+	var broken := SaveStore.read_save(story_id)
+	checks.check("a corrupt save is refused", not bool(broken["ok"]), str(broken))
+	checks.check("...with a reason that says what is wrong",
+		String(broken["reason"]).contains("JSON"), String(broken.get("reason", "")))
+	checks.check("a corrupt save is still listed, so the app can say why it will not resume",
+		SaveStore.has_save(story_id))
+	checks.check("and the runtime-facing read returns nothing for it", SaveStore.load_progress(story_id).is_empty())
+	checks.check("an automatic save refuses to overwrite a corrupt save", not SaveStore.save_progress(story_id, state, progress))
+	checks.check("...leaving it for whoever can read it", FileAccess.file_exists(path))
+
+	_write_raw_save(story_id, "")
+	var empty_save := SaveStore.read_save(story_id)
+	checks.check("an empty save is refused rather than resumed as a fresh story", not bool(empty_save["ok"]))
+	checks.check("...saying it is empty", String(empty_save["reason"]).contains("empty"), String(empty_save.get("reason", "")))
+
+	# A field of the wrong kind is not a shape this app can fill in.
+	_write_raw_save(story_id, JSON.stringify({
+		"schema_version": SaveStore.SCHEMA_VERSION,
+		"story_id": story_id,
+		"saved_at": 1700000000,
+		"state": "not an object",
+		"progress": {},
+	}))
+	var misshapen := SaveStore.read_save(story_id)
+	checks.check("a save with the wrong kind of field is refused", not bool(misshapen["ok"]), str(misshapen))
+	checks.check("...naming the field", String(misshapen["reason"]).contains("state"), String(misshapen.get("reason", "")))
+
+	# And a file that belongs to a different story is not this story's save, whatever it says inside.
+	_write_raw_save(story_id, JSON.stringify({
+		"schema_version": SaveStore.SCHEMA_VERSION,
+		"story_id": "some_other_story",
+		"saved_at": 1700000000,
+		"state": {},
+		"progress": {},
+	}))
+	var mismatched := SaveStore.read_save(story_id)
+	checks.check("a save naming another story is refused", not bool(mismatched["ok"]), str(mismatched))
+	checks.check("...naming both stories",
+		String(mismatched["reason"]).contains("some_other_story") and String(mismatched["reason"]).contains(story_id),
+		String(mismatched.get("reason", "")))
+
+	SaveStore.clear_save(story_id)
+	checks.check("a cleared save stops blocking its own story", SaveStore.save_progress(story_id, state, progress))
+	checks.check("...which is what the discard button on the problem screen is for", SaveStore.has_save(story_id))
+	SaveStore.clear_save(story_id)
+
+
+func _write_raw_save(story_id: String, text: String) -> void:
+	var file := FileAccess.open(SaveStore.save_path(story_id), FileAccess.WRITE)
+	if file == null:
+		push_warning("check could not write %s" % SaveStore.save_path(story_id))
+		return
+	file.store_string(text)
+	file.close()
+

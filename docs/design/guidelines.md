@@ -221,6 +221,12 @@ that says why - a guideline is not a law, it is the default someone else has to 
 - A story the app refuses to load carries `refused: true` and a sentence in its `{ok, reason}` result;
   a screen routes it with `ScreenBase.report_load_failure()` instead of writing feedback that fades
   after six seconds. A misuse case (no story id, relay not connected) stays inline on that screen.
+- A file on disk that this build cannot read is refused with a reason and never replaced by a write the
+  app took on its own. A save is the case that hurts: a pause, a focus loss, a quit and a solved step all
+  write one, so `SaveStore.can_overwrite()` is what stands between those and a file this build cannot
+  read, and a resume reads the save before it starts anything so it cannot leave a step-one runtime that
+  would save over it. Removing such a file is a player's decision, on a screen, never a fallback a
+  function takes (ADR-0011, ADR-0014).
 - Never let a check pass by weakening the check. If an assertion is wrong, fix the code or write down
   in `docs/design/outstanding_issues.md` why the expectation changed.
 

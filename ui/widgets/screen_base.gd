@@ -90,6 +90,9 @@ func _open_problem_screen(reason: String, result: Dictionary) -> void:
 	var details: Dictionary = {
 		"story_id": String(result.get("story_id", "")),
 		"kind": String(result.get("kind", Session.REFUSAL_NONE)),
+		# A save this build cannot read is repaired differently from a story that failed validation, so which
+		# of the two it is travels with the refusal (ADR-0011, OI-17).
+		"save_problem": bool(result.get("save_problem", false)),
 	}
 	App.report_problem(reason, details)
 

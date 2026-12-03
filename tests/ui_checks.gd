@@ -42,6 +42,7 @@ func _ready() -> void:
 	_check_a_gave_up_room_offers_a_way_back()
 	_check_debug_panel()
 	_check_puzzle_views()
+	await _check_an_unreadable_save_says_so()
 
 	Router.clear()
 	if checks.report() == 0:
@@ -926,4 +927,72 @@ func _check_debug_panel() -> void:
 		not panel.north_button.disabled and panel.latitude_field.editable, Sensors.summary())
 
 	Session.leave_play()
+	App.enter_menu()
+
+
+## OI-17: a save this build cannot read is something the player is told about. Reached through the menu's
+## Resume button - the only place a player resumes a story - because the failure a player meets is a screen,
+## not a return value.
+func _check_an_unreadable_save_says_so() -> void:
+	var path := SaveStore.save_path(STORY_ID)
+	SaveStore.clear_save(STORY_ID)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		checks.check("the broken-save check can write its corrupt save", false, path)
+		return
+	file.store_string("{ this was never JSON")
+	file.close()
+
+	App.enter_menu()
+	var menu := _expect_screen("the menu builds for the broken-save check", "MainMenu")
+	if menu == null:
+		SaveStore.clear_save(STORY_ID)
+		return
+	var resume := _button_with_text(menu, tr("MENU_RESUME"))
+	if resume == null:
+		checks.check("an unreadable save is still listed, so the menu offers Resume",
+			false, str(SaveStore.saved_story_ids()))
+		SaveStore.clear_save(STORY_ID)
+		return
+	resume.pressed.emit()
+	# `ScreenBase.report_load_failure()` defers the screen switch, so the frame has to pass for the routing
+	# a player would actually get.
+	await get_tree().process_frame
+
+	var problem := _expect_screen("resuming an unreadable save reaches the problem screen", "ProblemScreen")
+	if problem == null:
+		SaveStore.clear_save(STORY_ID)
+		return
+	var shown := " | ".join(_screen_texts(problem))
+	checks.check("the corrupt save is still on disk after the resume attempt", FileAccess.file_exists(path))
+	checks.check("...with its contents unchanged, so nothing wrote a fresh start over it",
+		FileAccess.get_file_as_string(path) == "{ this was never JSON", FileAccess.get_file_as_string(path))
+	checks.check("...and no half-built runtime is left that would save over it",
+		Session.runtime == null, str(Session.runtime))
+	checks.check("the screen says it is the saved file that is the problem",
+		shown.contains(tr("PROBLEM_STATUS_SAVE")), shown)
+	checks.check("...naming the file it cannot read", shown.contains(path), shown)
+	checks.check("...instead of promising the progress is safe",
+		not shown.contains(tr("PROBLEM_HINT")), shown)
+	var discard := _button_with_text(problem, tr("PROBLEM_DISCARD_SAVE"))
+	if discard == null:
+		checks.check("the unreadable save is offered as something to press", false, shown)
+		SaveStore.clear_save(STORY_ID)
+		return
+	checks.check("the story reload is not offered for a save problem, because it cannot fix one",
+		not shown.contains(tr("PROBLEM_RETRY")), shown)
+
+	discard.pressed.emit()
+	var play := _expect_screen("discarding it starts the story again from its first step", "PlayScreen")
+	checks.check("the unreadable file is gone once the player pressed for it", not FileAccess.file_exists(path))
+	if play != null:
+		var objective := String(play.get("objective_label").text)
+		checks.check("...and the story is standing on its first step", not objective.is_empty(), objective)
+		Session.save_progress()
+		var written := SaveStore.read_save(STORY_ID)
+		checks.check("...on a save this build can write and read",
+			SaveStore.has_save(STORY_ID) and bool(written["ok"]), str(written))
+
+	Session.leave_play()
+	SaveStore.clear_save(STORY_ID)
 	App.enter_menu()

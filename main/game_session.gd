@@ -228,14 +228,59 @@ func start_group_play() -> Dictionary:
 	return {"ok": true, "reason": ""}
 
 
+## Resuming reads the save before anything is rebuilt. That order is the point (ADR-0011, OI-17): a save
+## this build cannot read is refused here rather than being started over with a fresh step-one runtime,
+## which is how a resume would otherwise write over the progress the file still holds.
 func resume_saved(story_id: String) -> Dictionary:
-	var saved := SaveStore.load_progress(story_id)
-	if saved.is_empty():
-		return {"ok": false, "reason": "no saved progress for '%s'" % story_id}
+	var saved := SaveStore.read_save(story_id)
+	if not bool(saved["ok"]):
+		return _save_refusal(story_id, String(saved["reason"]))
 	var loaded := start_solo(story_id)
 	if not bool(loaded["ok"]):
 		return loaded
-	return runtime.restore_state(saved.get("state", {}) as Dictionary)
+	var restored: Dictionary = runtime.restore_state(saved["state"] as Dictionary)
+	if not bool(restored.get("ok", false)):
+		# `start_solo()` left the runtime standing on step one. Dropping it is what keeps the next
+		# automatic save - a pause, a focus loss, a quit - from writing that over the save on disk.
+		runtime = null
+		return _save_refusal(
+			story_id,
+			String(restored.get("reason", "the saved state does not fit the story '%s'" % story_id))
+		)
+	return restored
+
+
+## The refusal shape for a save that cannot be resumed. `save_problem` is what tells `ProblemScreen` to
+## offer discarding a file instead of downloading or re-linting a story, and this deliberately does not go
+## through `_refusal()`: a broken save says nothing about whether the story is downloadable (ADR-0014).
+func _save_refusal(story_id: String, reason: String) -> Dictionary:
+	last_problem = reason
+	Log.warn("Resume refused for '%s': %s" % [story_id, reason], "Session")
+	return {
+		"ok": false,
+		"story": null,
+		"refused": true,
+		"reason": reason,
+		"story_id": story_id,
+		"kind": REFUSAL_NONE,
+		"save_problem": true,
+	}
+
+
+## The one way an unreadable save is removed: the player pressed the button for it. Refusing when the save
+## reads fine is what makes this a repair for a broken file rather than a shortcut that loses progress.
+func discard_unreadable_save(story_id: String) -> Dictionary:
+	if not SaveStore.has_save(story_id):
+		return {"ok": false, "reason": "there is no saved progress for '%s'" % story_id}
+	if bool(SaveStore.read_save(story_id)["ok"]):
+		return {
+			"ok": false,
+			"reason": "the save for '%s' is readable, so there is nothing to discard" % story_id,
+		}
+	SaveStore.clear_save(story_id)
+	Log.info("Discarded the unreadable save for '%s' at the player's request" % story_id, "Session")
+	return {"ok": true, "reason": ""}
+
 
 
 # --- Gameplay actions ---------------------------------------------------------

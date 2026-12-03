@@ -137,6 +137,11 @@ PROBLEM_ROOM_RETRY_UNKNOWN,Ask the relay for your room again,Bed serveren om dit
 PROBLEM_ROOM_RETRY_HINT,"It dials the relay again with the code this phone remembers.","Den ringer serveren op igen med den kode, denne telefon husker."
 PROBLEM_ROOM_JOIN,Join a room with a code,Tilslut et rum med en kode
 PROBLEM_ROOM_JOIN_HINT,"Only the phone that started a room can start it again - ask whoever started it for the new code.","Kun den telefon, der startede rummet, kan starte det igen - spørg den, der startede det, efter den nye kode."
+PROBLEM_STATUS_SAVE,The saved progress could not be read,Den gemte fremgang kunne ikke læses
+PROBLEM_SAVE_HINT,"The story is fine. It is the saved progress on this device that cannot be read: %s","Historien er fin. Det er den gemte fremgang på denne enhed, der ikke kan læses: %s"
+PROBLEM_DISCARD_SAVE,Start again and discard the unreadable save,Start igen og slet den ulæselige gemte fil
+PROBLEM_DISCARD_HINT,"This removes the saved file for %s, and the story starts from its first step.","Den gemte fil for %s bliver slettet, og historien starter fra sit første trin."
+
 DEBUG_TITLE,Sensor debug,Sensor-fejlfinding
 DEBUG_HIDE,Hide sensor debug,Skjul sensor-fejlfinding
 DEBUG_POSITION,Simulated position: %s (±%s),Simuleret position: %s (±%s)
