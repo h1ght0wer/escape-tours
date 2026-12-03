@@ -131,7 +131,9 @@ and audio has never been followed. `tools/download_smoke.sh` proves the JSON hal
 
 *Close it:* decide whether story packs are exported by a Godot preset or by a packaging script, build
 one fixture `.pck` under `tests/fixtures/remote/`, and add the install-and-play case to
-`tests/download_checks.gd` (ADR-0014).
+`tests/download_checks.gd` (ADR-0014). That fixture is also what lets a pack be validated **before** it is
+mounted - the half OI-28 could not close, because a mount cannot be undone in this engine build and a
+pack that fails validation after mounting leaves `res://` showing its folder until restart.
 
 
 ## Robustness
@@ -170,17 +172,6 @@ away mid-puzzle resumes where it stopped.
 *Close it:* a device test matrix (pause, swipe away, incoming call, rotation) in `docs/ops/testing.md`,
 run once OI-01 exists.
 
-
-### OI-28 - a mounted story pack cannot be unmounted until the app restarts
-
-`ProjectSettings.load_resource_pack()` has no counterpart in this engine build (checked, not assumed -
-ADR-0013). If a `.pck` mounts and its story then fails validation, `StoryPack.unload()` and
-`LocalStoryStore.remove()` delete the pack file and the store's record, but `res://content/stories/<id>`
-stays visible to the session until restart. `Session.load_story()` still refuses it, so nothing plays,
-yet `Catalog` can list a story that no longer exists on disk.
-
-*Close it:* validate a pack before mounting it if a packaging path exists for that (OI-27), or have
-`Catalog` treat `StoryPack.loaded_pack_dir()` as provisional and drop it when the folder is gone.
 
 ## Localisation, accessibility and polish
 
@@ -226,6 +217,19 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
 (ADR-0010, ADR-0013), and a remote the repository is pushed to so that pipeline has somewhere to run.
 
 ## Closed recently, so the history is not lost
+
+- A mounted story pack is provisional, and the app stops offering what it can no longer back (was OI-28):
+  `StoryPack.record_mount()` is the mount half of `load_pack()` and refuses to remember a mount with no pack
+  file behind it or no `story.json` in the folder it mounted; `StoryPack.is_mounted_usable()` is what every
+  read of a mount now goes through; `Catalog.reap_gone_stories()` runs at the start of a listing and drops
+  both a mount whose pack file is gone and an installed entry whose folder is gone - the second reported
+  through `rejected_entries()`, so the story browser says why the story vanished. `story_dir_for()` answers
+  `""` for a provisional mount rather than the `res://` folder it mounted, so `Session.load_story()` reports
+  an unknown story instead of opening a folder that no longer has a story in it (ADR-0013, ADR-0014).
+  `tests/engine_checks.gd::_check_provisional_packs()` proves both halves. What it does not do is unmount:
+  `res://` still shows the mounted folder until the app restarts, and validating a pack *before* mounting it
+  needs the fixture `.pck` OI-27 still has to get.
+
 
 - A run leaves a witness whether or not anyone asked for one (the file half of OI-20): `Log.begin_run()` opens
   `user://logs/run-<n>.log` at boot and keeps the last `MAX_RUN_LOGS` (5) of them, dropping older ones;

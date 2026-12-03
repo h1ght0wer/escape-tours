@@ -21,7 +21,7 @@ maps an entry to a commit; `git show <commit>` shows the diff.
 | --- | --- | --- |
 | *Give every save a shape version, and refuse what this build cannot read* | OI-17 | A save this build cannot read is never overwritten automatically; only a named button discards it |
 | *Write the log whether or not anyone is left to ask* | OI-20 (part) | A rolling `run-<n>.log`, flushed on a timer and on every error; the interval stays the open risk |
-| pending | OI-28 | `Catalog` drops a mounted pack whose file is gone |
+| *A mounted story pack is provisional, and the app stops offering what it cannot back* | OI-28 | Refuse a mount with no pack file behind it; validate-before-mount deferred to OI-27's fixture |
 | pending | OI-32 | A host that recreates its room resumes from its own save |
 | pending | OI-03 | A rationale screen is shown before the OS permission prompt, with a settings re-ask |
 | pending | OI-25 | Pipeline configuration added; remote repository left open |
@@ -147,5 +147,54 @@ survive, a new run never reuses a number, and the check leaves no run logs behin
 **Still unproven.** No crash was actually caused - the checks prove the file is written without being asked
 for, not that a killed process leaves a readable file. That needs a device (OI-01, OI-21). The interval has not
 been measured against a phone's storage behaviour either.
+
+
+
+## Commit: *A mounted story pack is provisional, and the app stops offering what it cannot back* (OI-28)
+
+**Why this one third.** It was the smallest open item that a PC-only run can actually prove, and it sits under
+the download path the next items depend on.
+
+**What it does.**
+
+- `StoryPack.record_mount(story_id, story_dir)` is now the mount half of `load_pack()`. It refuses to remember
+  a mount when no pack file sits at `LocalStoryStore.pack_path(story_id)` or when the mounted folder has no
+  `story.json`, so a mount is always a fact with a file behind it. `load_pack()` ends by calling it, and its
+  "already loaded" shortcut now re-checks the mount instead of trusting it.
+- `StoryPack.is_mounted_usable()` is what every read of a mount goes through; `loaded_story_ids()` is the list.
+- `Catalog.reap_gone_stories()` runs at the start of `entries()` and `story_ids()`: it unloads a mount whose
+  pack file is gone, drops an entry marked installed whose folder is gone (reported through
+  `rejected_entries()`, so the story browser says why the story vanished), and emits `catalog_changed` when
+  anything went. `is_installed()` uses the usable check, and `story_dir_for()` answers `""` for a provisional
+  mount rather than the `res://` folder it mounted - which is what makes `Session.load_story()` report an
+  unknown story instead of opening a folder that no longer has a story in it.
+
+**Choices made, and what was not done.**
+
+1. **The recommended half was taken: treat the mount as provisional rather than validate before mounting.**
+   Validating before mounting needs a pack to validate, and no `.pck` can be built in this environment -
+   `~/.local/share/godot/export_templates` is empty, so `godot --export-pack` is not available. That half is
+   now written into OI-27 as something its fixture `.pck` must cover, so it is not lost.
+2. **`story_dir_for()` returns `""` rather than falling back to `res://content/stories/<id>`.** Falling back
+   would have answered with the very path the vanished mount pointed at - the lie the issue was about.
+3. **A mount with no pack file behind it is refused rather than repaired.** Alternative: try to re-mount from
+   the pack path. That is what `load_pack()` does on its next call; remembering a broken mount is what caused
+   the original symptom.
+4. **`record_mount()` is public**, so a check can create the mount state the rule reads. It validates, so it
+   is not a back door: it cannot record a mount the app would not have made itself. Review: if you would
+   rather it were private, the check needs a different way in - which is the same reason there is no test for
+   a real mount today.
+5. **The check stands in for a `.pck` with a plain file at the pack path.** What the rule reads is whether a
+   pack answers for the mount, not what is inside it. Review: replace the stand-in when OI-27's fixture exists.
+6. **`_entries.remove_at()` rather than `remove()`.** `Array[Dictionary]` in this build has only the former -
+   the first attempt failed to compile and took the whole `Catalog` autoload down, showing up as `'Nil'` errors
+   elsewhere (ADR-0013 again).
+
+**Verified.** engine 332 (was 316) via `tests/engine_checks.gd::_check_provisional_packs()`;
+`tools/download_smoke.sh` re-run because `story_store/` moved - DOWNLOAD SMOKE OK, unchanged at 39 assertions.
+
+**Still unproven.** No real `.pck` was mounted, so the mount path itself (`ProjectSettings.load_resource_pack`)
+is still exercised only by the download smoke's 404 half. And `res://` still shows a mounted folder until the
+app restarts - this closes what the app *offers*, not what the engine has loaded.
 
 

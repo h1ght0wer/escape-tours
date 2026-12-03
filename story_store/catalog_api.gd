@@ -119,11 +119,43 @@ func refresh() -> void:
 	catalog_changed.emit()
 
 
+## Listings and paths are re-derived from what is on disk rather than from the snapshot `refresh()` built,
+## because two things can go away underneath that snapshot: an installed story folder, and the pack file a
+## mount was made from - `ProjectSettings.load_resource_pack()` has no counterpart here (ADR-0013), so the
+## honest move is to stop offering what that mount mounted rather than pretend it is still a story
+## (ADR-0014, OI-28). Returns the ids dropped, and says so on `catalog_changed` when anything went.
+func reap_gone_stories() -> PackedStringArray:
+	var dropped: PackedStringArray = []
+	for story_id: String in StoryPack.loaded_story_ids():
+		if StoryPack.is_mounted_usable(story_id):
+			continue
+		StoryPack.unload(story_id)
+		Log.warn("Story '%s' was mounted from a pack that is no longer on disk; it is no longer offered" % story_id, "Catalog")
+		dropped.append(story_id)
+	for index in range(_entries.size() - 1, -1, -1):
+		var entry: Dictionary = _entries[index]
+		if not bool(entry.get("installed", false)):
+			continue
+		var story_id := String(entry.get("id", ""))
+		if LocalStoryStore.is_installed(story_id) or StoryPack.is_mounted_usable(story_id):
+			continue
+		_reject(story_id, "the installed story folder is no longer on disk")
+		# `remove_at` rather than `remove`: this list is typed as Array[Dictionary], and a typed array in this
+		# engine build only has the former (ADR-0013).
+		_entries.remove_at(index)
+		dropped.append(story_id)
+	if not dropped.is_empty():
+		catalog_changed.emit()
+	return dropped
+
+
 func entries() -> Array[Dictionary]:
+	reap_gone_stories()
 	return _entries
 
 
 func story_ids() -> PackedStringArray:
+	reap_gone_stories()
 	var ids: PackedStringArray = []
 	for entry: Dictionary in _entries:
 		ids.append(String(entry.get("id", "")))
@@ -144,7 +176,7 @@ func entry_for(story_id: String) -> Dictionary:
 
 
 func is_installed(story_id: String) -> bool:
-	return LocalStoryStore.is_installed(story_id) or StoryPack.loaded_pack_dir(story_id) != ""
+	return LocalStoryStore.is_installed(story_id) or StoryPack.is_mounted_usable(story_id)
 
 
 ## "pck" or "files" for an entry, "" when it declares no source the downloader can use.
@@ -178,6 +210,13 @@ func story_dir_for(story_id: String) -> String:
 		return ""
 	var from_pack := StoryPack.loaded_pack_dir(story_id)
 	if not from_pack.is_empty():
+		if not StoryPack.is_mounted_usable(story_id):
+			# The pack file is gone. res:// may still show the folder this session mounted, but a path to it
+			# would be a promise this device cannot keep, so it is answered as the unknown story it now is
+			# and `Session.load_story()` reports that (ADR-0014, OI-28).
+			StoryPack.unload(story_id)
+			Log.warn("Story '%s' is mounted from a pack that is no longer on disk" % story_id, "Catalog")
+			return ""
 		return from_pack
 	if LocalStoryStore.is_installed(story_id):
 		return LocalStoryStore.installed_dir(story_id)

@@ -22,6 +22,7 @@ func _ready() -> void:
 	_check_codes()
 	_check_validator_rules()
 	_check_story_store_rules()
+	_check_provisional_packs()
 	_check_app_versions()
 	_check_group_facts()
 	_check_debug_sensor_inputs()
@@ -905,4 +906,77 @@ func _check_run_logs() -> void:
 	for path: String in Log.run_log_files():
 		DirAccess.remove_absolute(path)
 	checks.check("and the check leaves no run logs behind", Log.run_log_files().is_empty(), str(files))
+
+
+
+## OI-28: a mounted story pack is provisional, and the app stops treating it as a story once the file it was
+## mounted from is gone. A real `.pck` cannot be built in this environment (no export templates - that is
+## OI-27), so the mount is recorded exactly as `load_pack()` records it and the pack file stands in for one:
+## what the rule reads is whether a pack answers for the mount, not what is inside it.
+func _check_provisional_packs() -> void:
+	const story_id := "pack_mount_checks"
+	var pack := LocalStoryStore.pack_path(story_id)
+	var story_dir := LocalStoryStore.installed_dir(story_id)
+	# A mounted pack reads from where the pack put its content, not from the store's installed folder -
+	# `res://content/stories/<id>` in a real mount. Scratch stands in for that, so this check cannot mistake
+	# "the mount is gone" for "the installed folder is gone", which is a different fact.
+	var mounted_dir := "user://tmp/%s" % story_id
+	StoryPack.unload(story_id)
+	LocalStoryStore.remove(story_id)
+	# The store's folders only exist once something has been installed, and this check writes into them
+	# before anything has been.
+	LocalStoryStore.ensure_root()
+	DirAccess.make_dir_recursive_absolute(LocalStoryStore.PACK_DIR)
+	DirAccess.make_dir_recursive_absolute(mounted_dir)
+	_write_file(pack, "stands in for a pack: no export templates exist to build one (OI-27)")
+	_write_file(mounted_dir.path_join(StoryLoader.STORY_FILE_NAME), JSON.stringify({"id": story_id, "title": story_id}))
+
+	checks.check("a mount needs a pack file to answer for it", StoryPack.record_mount(story_id, mounted_dir))
+	checks.check("and the mount is usable while that file is there", StoryPack.is_mounted_usable(story_id))
+	checks.check_eq("so the catalog answers with the mounted folder", Catalog.story_dir_for(story_id), mounted_dir)
+	checks.check("and counts the story as installed", Catalog.is_installed(story_id))
+
+	# The pack file goes - which is what `LocalStoryStore.remove()` and `StoryPack.unload()` already do for a
+	# story a player removes - and res:// keeps showing the mounted folder until the app restarts.
+	DirAccess.remove_absolute(pack)
+	checks.check("with the pack file gone the mount is provisional", not StoryPack.is_mounted_usable(story_id))
+	checks.check_eq("so the catalog refuses to name a path it cannot back", Catalog.story_dir_for(story_id), "")
+	checks.check("...and forgets the mount while it refuses", StoryPack.loaded_pack_dir(story_id).is_empty(), StoryPack.loaded_pack_dir(story_id))
+	checks.check("...and no longer calls the story installed", not Catalog.is_installed(story_id))
+	checks.check("a mount with nothing behind it is refused rather than remembered",
+		not StoryPack.record_mount(story_id, mounted_dir), mounted_dir)
+
+	# The other half: a story the store had, whose folder disappears under the entry list.
+	_write_file(pack, "stands in for a pack")
+	DirAccess.make_dir_recursive_absolute(story_dir.path_join("text"))
+	_write_file(story_dir.path_join(StoryLoader.STORY_FILE_NAME), JSON.stringify({"id": story_id, "title": story_id}))
+	var digest := Checksum.file_sha256(story_dir.path_join(StoryLoader.STORY_FILE_NAME))
+	checks.check("the store registers the story", LocalStoryStore.register(story_id, digest, 1, ""))
+	Catalog.refresh()
+	checks.check("and the catalog lists it", Catalog.story_ids().has(story_id), str(Catalog.story_ids()))
+	checks.check("removing it takes the folder, the pack and the index record", LocalStoryStore.remove(story_id))
+	var dropped := Catalog.reap_gone_stories()
+	checks.check("the listing drops the story whose folder is gone", dropped.has(story_id), str(dropped))
+	checks.check("...and does not list it any more", not Catalog.story_ids().has(story_id), str(Catalog.story_ids()))
+	var named_reason := ""
+	for refusal: Dictionary in Catalog.rejected_entries():
+		if String(refusal.get("id", "")) == story_id:
+			named_reason = String(refusal.get("reason", ""))
+	checks.check("...saying why, where the story browser shows refusals", named_reason.contains("no longer on disk"), named_reason)
+
+	StoryPack.unload(story_id)
+	LocalStoryStore.remove(story_id)
+	if FileAccess.file_exists(pack):
+		DirAccess.remove_absolute(pack)
+	LocalStoryStore.remove_tree(mounted_dir)
+	checks.check("and the check leaves nothing behind", not LocalStoryStore.is_installed(story_id))
+
+
+func _write_file(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_warning("check could not write %s" % path)
+		return
+	file.store_string(text)
+	file.close()
 

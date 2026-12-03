@@ -78,9 +78,11 @@ stranger's bytes: a story that half-installs is worse than one that refuses, bec
   (ADR-0015), so the refusal is precise, and the refusal now says which kind it is: `Session._refusal`
   marks it `REFUSAL_APP_VERSION` and the problem screen says "update the app" instead of offering a
   download that would only be refused again.
-- Installing a `.pck` mounts it with `load_resource_pack()`; this engine build has no way to unmount,
-  so a pack that fails validation has its file deleted but its folder stays visible until restart
-  (OI-28).
+- Installing a `.pck` mounts it with `load_resource_pack()`, and this engine build has no way to unmount.
+  The mount is therefore provisional: `StoryPack.record_mount()` refuses to remember a mount with no pack
+  file behind it, and `Catalog.reap_gone_stories()` stops offering a story whose mount lost its file - the
+  file is deleted, the listing and the story path both stop lying about it (was OI-28). `res://` itself
+  still shows the mounted folder until the app restarts; nothing in the app may treat that as a story.
 - A loose JSON pack cannot carry art or audio. That is deliberate, but it means the pretty version of a
   story needs a Godot export (OI-27).
 - `tools/download_smoke.sh` needs `python3` to stand in for a web server, and `--user-data-dir` cannot
@@ -92,4 +94,5 @@ stranger's bytes: a story that half-installs is worse than one that refuses, bec
 When a hosted catalog is real (signed by a key the app ships, or served by `services/`), the checksum
 rule should become a signature rule; keep the refusal shape and the reported reason, because those are
 what a player and an author read. If a `.pck` becomes the normal pack shape, decide how a pack is
-unmounted or replaced without a restart (OI-27, OI-28).
+unmounted or replaced without a restart (OI-27). The provisional-mount rule is the workaround, not an
+unmount: it stops the app offering what it can no longer back, it does not give `res://` back.

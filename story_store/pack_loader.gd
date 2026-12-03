@@ -87,7 +87,11 @@ static func load_pack(pack_path: String, story_id: String) -> Dictionary:
 	if not FileAccess.file_exists(pack_path):
 		return {"ok": false, "reason": "pack not found: %s" % pack_path, "dir": ""}
 	if _loaded_packs.has(story_id):
-		return {"ok": true, "reason": "already loaded", "dir": String(_loaded_packs[story_id])}
+		if is_mounted_usable(story_id):
+			return {"ok": true, "reason": "already loaded", "dir": String(_loaded_packs[story_id])}
+		# The pack this session mounted is no longer on disk. Forgetting the mount is what lets the rest of
+		# this function re-establish it from a file that is actually there (OI-28).
+		unload(story_id)
 
 	if not LocalStoryStore.ensure_root():
 		return {"ok": false, "reason": "could not create the story store", "dir": ""}
@@ -119,13 +123,55 @@ static func load_pack(pack_path: String, story_id: String) -> Dictionary:
 	if not FileAccess.file_exists(story_dir.path_join("story.json")):
 		return {"ok": false, "reason": "pack does not contain %s/story.json" % story_dir, "dir": ""}
 
-	_loaded_packs[story_id] = story_dir
+	if not record_mount(story_id, story_dir):
+		return {
+			"ok": false,
+			"reason": "the pack was mounted but nothing at %s answers for it any more" % LocalStoryStore.pack_path(story_id),
+			"dir": "",
+		}
 	return {"ok": true, "reason": "", "dir": story_dir}
 
 
 ## Where this story's .pck belongs once installed ("" for an unusable id).
 static func install_path_for(story_id: String) -> String:
 	return LocalStoryStore.pack_path(story_id)
+
+
+## The mount half of `load_pack()`, kept separate so a mount is always a fact with a pack file behind it.
+## A mount cannot be undone in this engine build (ADR-0013), so the only protection available is to refuse
+## to remember one that has nothing on disk to answer for it (OI-28).
+static func record_mount(story_id: String, story_dir: String) -> bool:
+	if story_id.is_empty() or story_dir.is_empty():
+		return false
+	if not FileAccess.file_exists(LocalStoryStore.pack_path(story_id)):
+		Log.warn("Not mounting '%s': no pack file at %s answers for it" % [story_id, LocalStoryStore.pack_path(story_id)], "StoryPack")
+		return false
+	if not FileAccess.file_exists(story_dir.path_join("story.json")):
+		Log.warn("Not mounting '%s': %s has no story.json" % [story_id, story_dir], "StoryPack")
+		return false
+	_loaded_packs[story_id] = story_dir
+	return true
+
+
+## True while a mount still has something on disk behind it: the pack file this session mounted, and the
+## story folder it mounted. When either is gone the mount is provisional - res:// may still show the folder,
+## but nothing on this device can be asked to play it (OI-28).
+static func is_mounted_usable(story_id: String) -> bool:
+	var story_dir := String(_loaded_packs.get(story_id, ""))
+	if story_dir.is_empty():
+		return false
+	if not FileAccess.file_exists(LocalStoryStore.pack_path(story_id)):
+		return false
+	return FileAccess.file_exists(story_dir.path_join("story.json"))
+
+
+## Which stories this session mounted, whatever their mounts are worth.
+static func loaded_story_ids() -> PackedStringArray:
+	var ids: PackedStringArray = []
+	for story_id: String in _loaded_packs:
+		ids.append(String(story_id))
+	ids.sort()
+	return ids
 
 
 ## Clears a loaded pack from this session. The pack stays on disk, so the next run can load it

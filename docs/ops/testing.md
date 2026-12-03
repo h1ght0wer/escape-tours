@@ -22,7 +22,7 @@ SCHEMA LINT OK (84 checks)                content/schema/*.schema.json still say
                                           StoryValidator, StoryConditions, AnswerChecker,
                                           PuzzleRegistry, Catalog, LocalStoryStore and AppVersion do,
                                           and the fixtures prove both
-PASS  [engine] 316 checks                 geo math and its inverse, targets, every answer
+PASS  [engine] 332 checks                 geo math and its inverse, targets, every answer
                                           method, story loading in en+da, a full playthrough,
                                           a blocked gate plus its fallback, save/resume, the
                                           save shape - migration, refusal of a newer or broken
@@ -30,9 +30,10 @@ PASS  [engine] 316 checks                 geo math and its inverse, targets, eve
                                           overwrite - join codes, the sensor-gate rule, the
                                           debug sensor inputs a PC run is played with,
                                           checksums, story ids, unsafe paths, installs and
-                                          refusals, app versions and what each refusal offers
-                                          instead, group facts applied to a runtime, and the
-                                          rolling run log a crash still leaves behind
+                                          refusals, a mounted story pack whose file went away
+                                          mid-session, app versions and what each refusal
+                                          offers instead, group facts applied to a runtime,
+                                          and the rolling run log a crash still leaves behind
 PASS  [relay] 167 checks                  room lifecycle, host handover, late joiners,
                                           rate limits, answers never relayed, cursor ownership
                                           (a member cannot move the group), the group-protocol
