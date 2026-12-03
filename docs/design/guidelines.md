@@ -209,8 +209,14 @@ that says why - a guideline is not a law, it is the default someone else has to 
 - A failed reading clears the cached one. A gate that cannot be measured reports `available: false` and
   lands in a step's `unavailable` list, which is what an authored `fallback` exists for; a stale position
   is an invented one.
+- **A permission is explained before it is asked for** (ADR-0018). A story whose manifest needs a permission
+  this phone has never been asked about gets `ui/screens/permissions.gd` before its play screen, and only that
+  screen or the permissions list in Settings may call `Sensors.request_permission()`. A permission this phone
+  refused does not interrupt play again: the gate falls back to what the author wrote (ADR-0008). A rationale
+  is an `l10n/ui.csv` row - `label_key` and `rationale_key` - because the app is explaining its own request,
+  not the story.
 - A new permission means updating `Permissions` (capability, Android manifest, iOS plist,
-  `rationale_text_id`) and `docs/sensors_and_permissions.md` in the same change.
+  `label_key`, `rationale_key`) and `docs/sensors_and_permissions.md` in the same change.
 
 ## 9. Failing well
 

@@ -12,7 +12,7 @@ extends Node
 const STORY_ID := "harbour_windows"
 ## A floor, not an exact count: this catches a whole area of the project missing (or not imported),
 ## which is what hid a broken screen once. `tests/ui_checks.gd` prints the number it found.
-const EXPECTED_SCRIPTS := 70
+const EXPECTED_SCRIPTS := 71
 const NAME_LIMIT := 24
 
 var checks := CheckReport.new("ui")
@@ -44,6 +44,7 @@ func _ready() -> void:
 	_check_puzzle_views()
 	await _check_an_unreadable_save_says_so()
 	await _check_a_recreated_room_keeps_its_step()
+	await _check_a_permission_is_explained_before_it_is_asked()
 
 	Router.clear()
 	if checks.report() == 0:
@@ -109,7 +110,7 @@ func _check_screen_scenes() -> void:
 	paths.sort()
 	checks.check(
 		"App registers one scene per app state",
-		paths.size() == 9,
+		paths.size() == 10,
 		str(paths)
 	)
 
@@ -1129,5 +1130,100 @@ func _join_team_lines(since: int) -> String:
 	for index in range(since, _team_lines.size()):
 		joined += String(_team_lines[index]) + "\n"
 	return joined
+
+
+## OI-03: a permission is explained before this phone is asked for it, and a refusal is a playable state.
+## Reached by putting the simulated phone in the state a real phone is in (`Sensors.dev_set_permission()`)
+## and walking the screens a player would be shown. What the check is really asserting is the order: the
+## sentence is on screen before anything has been asked of the phone.
+func _check_a_permission_is_explained_before_it_is_asked() -> void:
+	if not Sensors.dev_set_permission("gps", SensorProvider.Permission.UNDETERMINED):
+		checks.check("the permission check needs the simulated provider answering gps", false, Sensors.summary())
+		return
+
+	Session.leave_play()
+	App.enter_menu()
+	var started := Session.start_solo(STORY_ID)
+	if not bool(started["ok"]):
+		checks.check("a location story can start for the permission check", false, String(started["reason"]))
+		Sensors.dev_reset_permissions()
+		return
+
+	checks.check("nothing had been asked of the phone on the way to its first screen",
+		Sensors.permission_state("gps") == SensorProvider.Permission.UNDETERMINED,
+		PermissionFlow.status_key(Sensors.permission_state("gps")))
+	var rationale := _expect_screen(
+		"a location story on a phone that has never been asked gets the explanation first",
+		"PermissionRationale")
+	if rationale == null:
+		Sensors.dev_reset_permissions()
+		return
+	var shown := " | ".join(_screen_texts(rationale))
+	checks.check("the screen says what the permission is for",
+		shown.contains(tr("PERMISSION_LOCATION_RATIONALE")), shown)
+	checks.check("...names the permission and that it has not been asked yet",
+		shown.contains(tr("PERMISSION_LOCATION")) and shown.contains(tr("PERMISSION_STATUS_NOT_ASKED")), shown)
+	checks.check("...and the story is not being played behind it", App.state_name() != "PLAY", App.state_name())
+
+	var ask := _button_with_text(rationale, tr("PERMISSION_ASK"))
+	if ask == null:
+		checks.check("the explanation offers the asking as something to press", false, shown)
+		Sensors.dev_reset_permissions()
+		return
+	ask.pressed.emit()
+	await get_tree().process_frame
+	shown = " | ".join(_screen_texts(rationale))
+	checks.check("pressing it is what asks the phone",
+		Sensors.permission_state("gps") == SensorProvider.Permission.GRANTED,
+		PermissionFlow.status_key(Sensors.permission_state("gps")))
+	checks.check("...and the screen answers with what the phone said",
+		shown.contains(tr("PERMISSION_GRANTED_FEEDBACK")) and shown.contains(tr("PERMISSION_STATUS_GRANTED")),
+		shown)
+
+	# A permission this phone already refused does not put the player back on an explanation screen every
+	# time the story opens: the story opens, and a clue gated on a place falls back to being confirmed out
+	# loud by the group (ADR-0008). The way back to the permission is Settings, which is the next case.
+	Session.leave_play()
+	App.enter_menu()
+	App.forget_permission_explanations()
+	Sensors.dev_set_permission("gps", SensorProvider.Permission.DENIED)
+	checks.check("a refusal can be put on the simulated phone for the check",
+		Sensors.permission_state("gps") == SensorProvider.Permission.DENIED,
+		PermissionFlow.status_key(Sensors.permission_state("gps")))
+	Session.start_solo(STORY_ID)
+	_expect_screen("a phone that already refused is not put back on the explanation", "PlayScreen")
+	checks.check("...and its story plays", Session.runtime != null, str(Session.runtime))
+	Session.leave_play()
+	App.enter_menu()
+
+	# Settings is where a refusal is found again: the row says what the phone said, and offers the re-ask.
+	App.open_settings()
+	var settings := _expect_screen("settings opens for the permission re-ask", "Settings")
+	if settings == null:
+		Sensors.dev_reset_permissions()
+		return
+	var settings_text := " | ".join(_screen_texts(settings))
+	checks.check("settings names the permission and what this phone said about it",
+		settings_text.contains(tr("PERMISSION_LOCATION"))
+			and settings_text.contains(tr("PERMISSION_STATUS_DENIED")), settings_text)
+	var reask := _button_with_text(settings, tr("PERMISSION_REASK"))
+	if reask == null:
+		checks.check("a refusal is offered as something to ask about again", false, settings_text)
+		Sensors.dev_reset_permissions()
+		return
+	reask.pressed.emit()
+	settings_text = " | ".join(_screen_texts(settings))
+	checks.check("asking again reaches the phone",
+		Sensors.permission_state("gps") == SensorProvider.Permission.GRANTED,
+		PermissionFlow.status_key(Sensors.permission_state("gps")))
+	checks.check("...and the row says what it said now",
+		settings_text.contains(tr("PERMISSION_STATUS_GRANTED")), settings_text)
+	checks.check("...so nothing is offered for a permission that is already allowed",
+		_button_with_text(settings, tr("PERMISSION_REASK")) == null, settings_text)
+
+	# Back to the state a laptop is normally in, so a later check is not walking a phone that has been
+	# told things about its permissions.
+	Sensors.dev_reset_permissions()
+	App.enter_menu()
 
 	App.enter_menu()

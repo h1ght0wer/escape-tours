@@ -28,6 +28,17 @@ func _ready() -> void:
 
 
 func _apply_dev_flags() -> void:
+	if DevConfig.has_flag("unasked-permissions"):
+		# A developer's stand-in for a phone that has never been asked: every permission this app declares
+		# goes back to "not asked yet", so the screen that explains one can be looked at on a laptop before
+		# anyone ships it to a device (OI-03).
+		for permission: String in PermissionFlow.PERMISSIONS:
+			var capability := String(PermissionFlow.PERMISSIONS[permission].get("capability", ""))
+			if not Sensors.dev_set_permission(capability, SensorProvider.Permission.UNDETERMINED):
+				Log.warn("'%s' is not answered by the simulated provider, so its permission state is not simulated"
+					% capability, "Main")
+		Log.info("Dev flag --unasked-permissions: every permission this app declares is back to 'not asked yet'", "Main")
+
 	var auto_play := DevConfig.auto_play_story_id()
 	if auto_play.is_empty():
 		return

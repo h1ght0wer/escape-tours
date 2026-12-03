@@ -6,7 +6,7 @@ extends Node
 ## story finished, connection lost) also drive App, so a group member's phone follows the
 ## group without the UI having to know about the relay.
 
-enum State { BOOT, MENU, STORY_BROWSER, CREATE_GAME, JOIN_GAME, LOBBY, PLAY, SETTINGS, COMPLETE, ERROR }
+enum State { BOOT, MENU, STORY_BROWSER, CREATE_GAME, JOIN_GAME, LOBBY, PLAY, SETTINGS, COMPLETE, ERROR, PERMISSIONS }
 
 const SCENES: Dictionary = {
 	State.MENU: "res://ui/screens/main_menu.tscn",
@@ -18,12 +18,17 @@ const SCENES: Dictionary = {
 	State.SETTINGS: "res://ui/screens/settings.tscn",
 	State.COMPLETE: "res://ui/screens/story_complete.tscn",
 	State.ERROR: "res://ui/screens/problem.tscn",
+	State.PERMISSIONS: "res://ui/screens/permissions.tscn",
 }
 
 var state: int = State.BOOT
 var selected_story_id: String = ""
 var message: String = ""
 var boot_error: String = ""
+## Which stories this run has explained a permission for. The explanation is what the OS prompt needs in
+## front of it, not a gate on play, so it happens once per story per run rather than at every transition
+## (ADR-0018, OI-03).
+var _permissions_explained: Dictionary = {}
 
 
 ## What this build is, read from `application/config/version` in project.godot. Stories publish
@@ -105,7 +110,28 @@ func open_settings() -> Control:
 func open_play() -> Control:
 	if state == State.PLAY:
 		return Router.current_screen()
+	return _go_to_story()
+
+
+## The screen a story belongs on: its play screen, unless the story needs a permission this phone has
+## never been asked for. That explanation comes first, and it is marked as seen when it appears rather
+## than when the player presses Continue: a player who walks away from it gets told once this run, not
+## at every story opening, and a group that is already playing is never dropped back onto it (ADR-0018,
+## OI-03).
+func _go_to_story() -> Control:
+	var story: Story = Session.story
+	if story != null and not _permissions_explained.has(story.id):
+		var pending := PermissionFlow.unasked_rows(story.manifest)
+		if not pending.is_empty():
+			_permissions_explained[story.id] = true
+			return go(State.PERMISSIONS, {"story_id": story.id})
 	return go(State.PLAY, {"story_id": selected_story_id})
+
+
+## The seam `tests/ui_checks.gd` uses to walk the explain-before-asking flow more than once in a run.
+## Nothing in the app calls it: a real run explains a story once, which is the point of the marker.
+func forget_permission_explanations() -> void:
+	_permissions_explained.clear()
 
 
 func open_debug_report() -> Control:
@@ -162,7 +188,13 @@ func _state_for_path(path: String) -> int:
 
 
 func _on_story_started(_story: Story, _mode: String) -> void:
-	go(State.PLAY)
+	if state == State.PLAY:
+		# Started again while already standing on the play screen - a story that resumed, or a member
+		# re-synced onto the group's step. Rebuild it: that is how the screen comes back showing the
+		# step it resumed on (OI-32).
+		go(State.PLAY)
+		return
+	_go_to_story()
 
 
 func _on_story_completed(story: Story) -> void:

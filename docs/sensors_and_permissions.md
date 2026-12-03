@@ -43,7 +43,8 @@ singleton name it found.
 ## Permissions
 
 `platform/sensors/permissions.gd` maps a permission to the capability it serves, the Android
-manifest entries, the iOS `Info.plist` keys and the rationale text id:
+manifest entries, the iOS `Info.plist` keys, and the two `l10n/ui.csv` rows that render it -
+`label_key` and `rationale_key`:
 
 | Permission | Capability | Android | iOS plist |
 | --- | --- | --- | --- |
@@ -51,10 +52,22 @@ manifest entries, the iOS `Info.plist` keys and the rationale text id:
 | `camera` | camera | `CAMERA` | `NSCameraUsageDescription` |
 | `activity` | steps | `ACTIVITY_RECOGNITION` | - |
 
-`Sensors.request_permission(capability)` returns a `SensorProvider.Permission` value
-(`UNSUPPORTED`, `UNDETERMINED`, `GRANTED`, `DENIED`) and emits `permission_changed`. Rendering
-the rationale before asking - using `Permissions.rationale_text_id` - is the remaining piece of
-the real-device milestone; the data for it is already here.
+`Sensors.permission_state(capability)` and `Sensors.request_permission(capability)` return a
+`SensorProvider.Permission` value (`UNSUPPORTED`, `UNDETERMINED`, `GRANTED`, `DENIED`), and the latter
+emits `permission_changed`.
+
+**The sentence comes before the prompt** (ADR-0018, OI-03). A story whose manifest needs a permission
+this phone has never been asked about gets `ui/screens/permissions.tscn` before its play screen: the
+permission's name, what this phone has said about it, the rationale sentence, and the button that asks
+underneath. `App._go_to_story()` is what decides that, and nothing asks on the way there. A story gets the screen once per run: it is marked explained as the screen appears, not when the player presses *Continue*, so a room restart cannot pull a group that is already playing back onto it. A permission this
+phone already refused does not interrupt play again - the story opens and its gated clues fall back to
+`manual_confirm` (ADR-0008) - and *Settings* lists every permission the app declares, with an
+*Ask again* button for the ones this phone has not answered or has refused.
+
+To walk it on a laptop, put the simulated phone in the state a real phone sits in:
+`Sensors.dev_set_permission("gps", SensorProvider.Permission.UNDETERMINED)`, or start the app with
+`-- --unasked-permissions`. The simulated answer to being asked is always yes - what a real Android or iOS
+answers, and how soon it will ask a second time, is still unmeasured (OI-02, OI-21).
 
 ## Native plugin expectations
 

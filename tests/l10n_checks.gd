@@ -11,6 +11,7 @@ func _ready() -> void:
 	_check_translations_loaded()
 	_check_screen_keys()
 	_check_placeholders_match()
+	_check_permission_rows()
 
 	if checks.report() == 0:
 		get_tree().quit(0)
@@ -27,6 +28,38 @@ func _check_translations_loaded() -> void:
 	TranslationServer.set_locale("da")
 	checks.check_eq("Danish resolves", TranslationServer.tr("MENU_PLAY_STORIES"), "Spil en historie")
 	checks.check("an unknown key falls back to the key itself", TranslationServer.tr("NOT_A_REAL_KEY") == "NOT_A_REAL_KEY")
+
+	TranslationServer.set_locale(String(Settings.get_value("locale", "en")))
+
+
+## The permission sentences are data in `PermissionFlow.PERMISSIONS`, not `tr()` calls in a screen, so the
+## scan above cannot see them. A missing row would put a raw key on the screen that stands in front of the
+## OS prompt - the one sentence this flow exists to have there (ADR-0018, OI-03).
+func _check_permission_rows() -> void:
+	var keys: PackedStringArray = []
+	for permission: String in PermissionFlow.PERMISSIONS:
+		for key: String in [PermissionFlow.label_key(permission), PermissionFlow.rationale_key(permission)]:
+			if not keys.has(key):
+				keys.append(key)
+	for state: int in [
+		SensorProvider.Permission.UNDETERMINED,
+		SensorProvider.Permission.GRANTED,
+		SensorProvider.Permission.DENIED,
+		SensorProvider.Permission.UNSUPPORTED,
+	]:
+		var status_key := PermissionFlow.status_key(state)
+		if not keys.has(status_key):
+			keys.append(status_key)
+
+	var missing: PackedStringArray = []
+	for locale: String in ["en", "da"]:
+		TranslationServer.set_locale(locale)
+		for key: String in keys:
+			var row := TranslationServer.tr(key)
+			if key.is_empty() or row == key or row.strip_edges().is_empty():
+				missing.append("%s (%s)" % [key, locale])
+	checks.check("every permission names itself and says what it is for, in both languages",
+		missing.is_empty(), ", ".join(missing))
 
 	TranslationServer.set_locale(String(Settings.get_value("locale", "en")))
 

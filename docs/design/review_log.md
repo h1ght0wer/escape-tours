@@ -23,7 +23,7 @@ maps an entry to a commit; `git show <commit>` shows the diff.
 | *Write the log whether or not anyone is left to ask* | OI-20 (part) | A rolling `run-<n>.log`, flushed on a timer and on every error; the interval stays the open risk |
 | *A mounted story pack is provisional, and the app stops offering what it cannot back* | OI-28 | Refuse a mount with no pack file behind it; validate-before-mount deferred to OI-27's fixture |
 | *A re-hosted room resumes where its phone left it* | OI-32 | A recreated room is seeded from the host's own progress, and `restore_state().ok` means "this state fits this story", not "this gate is satisfied" |
-| pending | OI-03 | A rationale screen is shown before the OS permission prompt, with a settings re-ask |
+| *Explain a permission before this phone is asked for it* | OI-03 | The explanation is marked seen as it appears, not when *Continue* is pressed; a phone that already refused is not interrupted and Settings is where that refusal is found again |
 | pending | OI-25 | Pipeline configuration added; remote repository left open |
 
 ## Commit: *Give every save a shape version, and refuse what this build cannot read* (OI-17)
@@ -318,3 +318,83 @@ each checked as a screen - which screen the player is on, what the feed says, an
 - The `recreated` room is still a new room with a new code: a group that cannot read out a code still cannot
   find each other. Unchanged by this commit, and the reason OI-10 and OI-08 are still open.
 
+
+
+## Commit: *Explain a permission before this phone is asked for it* (OI-03)
+
+**Why this one now.** It is the last item on the list that can be finished on a laptop at all: everything else
+still open needs a device, a release build, or a relay that outlives its group. It also belongs next to OI-32 in
+kind - one is what a group is told about the step it reached, this is what a player is told about a request the
+operating system is about to make on their behalf.
+
+**What it does.**
+
+- `PermissionFlow` stopped carrying a `rationale_text_id` that no code could resolve. Each permission now has a
+  `label_key` and a `rationale_key`, both `l10n/ui.csv` rows in en and da, plus `rows_for_manifest()`,
+  `unasked_rows()`, `status_key()`, `status_text()` and `may_be_asked()`. Which permissions a screen shows is
+  read from the loaded story's manifest, never from a list a screen keeps by hand (ADR-0007).
+- `App._go_to_story()` decides which screen a started story gets: its play screen, unless the story needs a
+  permission whose state is `UNDETERMINED`, in which case `ui/screens/permissions.gd` comes first - one row per
+  permission this story needs, with its name, what this phone's OS has already said about it, the sentence saying
+  what it is for, and an *Ask* button only for a state that can still be asked. Nothing on the way there calls
+  `Sensors.request_permission()`; the check asserts that.
+- The story is marked explained (`App._permissions_explained`) **as the screen appears**, not when the player presses
+  *Continue*. Alternative: mark on *Continue*, so a player who walks away gets the explanation again next time.
+  Rejected: a room restart and a rejoin navigate through the same function, and pulling a group that is already
+  playing back onto a sensor screen is the interruption this decision exists to avoid. The cost is written into
+  ADR-0018: a player who leaves the explanation without asking is not told again this run.
+- `ui/screens/settings.gd` gained the permissions list: every permission this app declares - not only the ones the
+  story in hand wants - with what this phone said about each, and *Ask again* only for the ones it has not answered
+  or has refused. An allowed permission offers nothing.
+- `MockProvider` answers three permission states instead of one: `_permission_states` defaults to `GRANTED`,
+  `set_permission_state()` puts it elsewhere, and `request_permission()` records that an ask happened. `Sensors.dev_set_permission()`
+  and `Sensors.dev_reset_permissions()` are the check-facing seams; `godot --path . -- --unasked-permissions`
+  starts a run in the state a phone bought today is in. Neither is written to `user://dev_sensors.json`: the next
+  run should start from a phone that already said yes, not from a refusal somebody simulated an hour ago.
+- Twenty new `l10n/ui.csv` keys in both languages, and `tests/l10n_checks.gd::_check_permission_rows()`, because
+  those rows are data in a const dictionary and the `tr("KEY")` scan cannot see them: a missing one would put a raw
+  key on the one screen this flow exists to have in front of the OS prompt.
+
+
+**Choices made, and what was not done.**
+
+1. **A screen of its own, not a panel over the play screen.** Alternative: keep the story visible behind a
+   dialog. Rejected: the sentence has to be read before the player decides about their own phone, and a group
+   that is already playing never sees this screen at all, so nothing is taken away from them.
+2. **A refusal does not interrupt play.** Alternative: show the explanation at every story opening until the
+   permission is granted. Rejected: that is a prompt the player cannot dismiss. ADR-0008 already makes a sensor
+   gate a fallback the author wrote, and `harbour_windows` gates carry `manual_confirm`, so a phone that says no
+   still plays the story with the group confirming a place out loud.
+3. **The rationale is app text, not story text.** Alternative: a `text_id` in the story pack. Rejected: the app
+   is the one asking, and a pack missing such an entry would put a raw key in front of the OS prompt - the
+   sentence this whole change exists to have there.
+4. **The simulated answer to being asked is always yes**, and a refusal is something a developer puts on the
+   phone with a dev aid. Alternative: simulate the operating system's refusal behaviour. Rejected: that would be
+   inventing device behaviour (guidelines §8), and what a real OS does after a refusal stays with OI-02 and
+   OI-21.
+5. **Only a manifest drives the screen.** Alternative: intercept at the step that measures. Deferred: a step that
+   needs a capability its story never declared - a `photo_task` in a story with no `camera` in its manifest -
+   still reaches the OS prompt with nothing in front of it. ADR-0018 names where that would have to move.
+
+**Verified.** `tools/run_checks.sh` ends `ALL CHECKS PASSED`, `RUN_CHECKS_EXIT=0`; `PASS [ui] 286 checks` (was
+277) and `PASS [l10n] 9 checks` (was 8); engine 332 and relay 167 unchanged. What the new UI case asserts is the
+order rather than the widget: at the moment the explanation screen is on screen, `Sensors.permission_state("gps")`
+is still `UNDETERMINED` and nothing has been asked of the phone; the ask happens when the check presses the
+screen's own button, and the screen answers with what the phone said. Then a phone set to `DENIED` opens its story
+without a second explanation, `App.open_settings()` shows the row and its *Ask again*, pressing that moves the
+state, and an allowed permission offers nothing. The l10n case resolves every declared permission's label, rationale
+and state row in both languages.
+
+**Still unproven.**
+
+- No real operating system prompt was ever rendered. Whether Android offers again after a refusal, what iOS does
+  with `NSLocationWhenInUseUsageDescription` after one, and what a *don't ask again* looks like in this screen's
+  wording are device behaviours (OI-02, OI-21).
+- The screen knows only what the manifest declares. Whether a story can acquire a capability mid-play is
+  unanswered, and if it can, the explanation has to move from a story-opening screen to the step that needs it.
+- Permission state lives in memory here. Nothing was seen on a device where the state outlives the app, and the
+  `permission_changed` signal redrawing the Settings row is only exercised in headless screens.
+- A group whose member refused location while the story gates on places: the fallback path is proven step by
+  step (ADR-0008) but never in a room with two phones - that walk is OI-21's list.
+- The screen has no *Back*: `App.go()` replaces, so leaving it means going through the lobby. The one-deep stack is
+  OI-05, unchanged by this commit.

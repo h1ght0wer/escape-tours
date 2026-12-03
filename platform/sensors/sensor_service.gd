@@ -346,6 +346,30 @@ func dev_clear_sim_config() -> Dictionary:
 	return _mock_provider.clear_config()
 
 
+## Dev aid: put the simulated phone in the permission state a real phone would be in - not asked yet,
+## allowed, or refused - so the explain-before-asking flow (OI-03) can be walked and asserted on a laptop.
+## Returns false when the mock provider is not the one answering that capability: a real device's OS
+## permission is not something a dev flag may pretend to control (guidelines §8).
+func dev_set_permission(capability: String, state: int) -> bool:
+	if not _mock_is_answering(capability):
+		return false
+	var set := _mock_provider.set_permission_state(capability, state)
+	if set:
+		permission_changed.emit(capability, state)
+	return set
+
+
+## Back to the state a laptop is normally in: this phone has already been asked and said yes.
+func dev_reset_permissions() -> bool:
+	if _mock_provider == null:
+		return false
+	_mock_provider.reset_permission_states()
+	for capability: String in Capabilities.CAPABILITIES:
+		if _mock_is_answering(capability):
+			permission_changed.emit(capability, SensorProvider.Permission.GRANTED)
+	return true
+
+
 func _mock_is_answering(capability: String) -> bool:
 	return _mock_provider != null and _provider_for(capability) == _mock_provider
 

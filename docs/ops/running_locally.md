@@ -27,6 +27,7 @@ godot --headless --path . --quit-after 900 -- --auto-play harbour_windows --auto
 | `--heading <degrees>` | The simulated compass. Also `ESCAPE_TOURS_HEADING=...`. |
 | `--steps <count>` | The simulated step counter. Also `ESCAPE_TOURS_STEPS=...`. |
 | `--no-gps` | Start with no position at all - the state a step's authored `fallback` exists for. Also `ESCAPE_TOURS_NO_GPS=1`. |
+| `--unasked-permissions` | Put every permission this app declares back to *not asked yet* on the simulated phone - the state that makes the explanation screen come before a story (OI-03). |
 | `--quiet` | Quieter logging. |
 | `--catalog <url>` | Hosted catalog to offer in the story browser (*Refresh remote list*). `tools/download_smoke.sh` uses it against its own fixture server. Plain `http://` is accepted for a local test and logged, because a phone build refuses cleartext (ADR-0014). |
 
@@ -56,6 +57,15 @@ rather than from a coordinate written into a screen.
 
 None of this is a phone's GPS. It proves the gate maths and the readouts; OI-02 (a real location provider
 on Android and iOS) stays open until a device answers.
+
+A phone's answer to a permission prompt is another thing a laptop can stand in for. `--unasked-permissions`
+puts every permission this app declares back to *not asked yet*, which is the state that makes
+`ui/screens/permissions.gd` appear in front of a story that needs it;
+`Sensors.dev_set_permission(capability, state)` then moves that simulated phone between *not asked yet*,
+*allowed* and *refused*. Neither is written to `user://dev_sensors.json`: the next run should start from a
+phone that already said yes, not from a refusal somebody simulated an hour ago (ADR-0018). What a real OS
+does after a refusal - whether it offers again, and what a *don't ask again* looks like - is open with OI-02
+and OI-21.
 
 ## The relay
 
@@ -212,8 +222,8 @@ audio need a `.pck`, which nothing can build yet (OI-27).
 `docs/design/outstanding_issues.md` is the tracked list. The ones that affect running it locally:
 
 - Export presets for Android/iOS, and the Gradle-build plugin that provides real GPS (OI-01, OI-02;
-  see `docs/sensors_and_permissions.md` for what the wrapper expects).
-- The permission rationale UI shown before the OS asks (OI-03).
+  see `docs/sensors_and_permissions.md` for what the wrapper expects - the explanation UI in front of
+  those prompts is built, that was OI-03).
 - A hosted relay: `services/` is an empty placeholder, so today the relay is the one you start
   yourself (OI-10).
 - A `.pck` story pack: the JSON download path is proven by `tools/download_smoke.sh`; nothing can

@@ -26,6 +26,10 @@ var _steps: int = 0
 var _has_coordinates := false
 var _fix_available := true
 var _accuracy_m: float = 8.0
+## What the simulated phone has been told about each capability. Empty means "this phone has already
+## been asked and said yes", which is the state a laptop is always in - there is no OS prompt here.
+## `set_permission_state()` is how a developer or a check stands in for the states a real phone is in.
+var _permission_states: Dictionary = {}
 
 
 func _init() -> void:
@@ -43,12 +47,36 @@ func supports(cap: String) -> bool:
 	return cap in ["gps", "camera", "compass", "tilt", "steps"]
 
 
-func permission_state(_cap: String) -> int:
+func permission_state(cap: String) -> int:
+	if not supports(cap):
+		return Permission.UNSUPPORTED
+	return int(_permission_states.get(cap, Permission.GRANTED))
+
+
+## The simulated answer to being asked: yes, whenever this provider answers the capability at all - which
+## is what a prompt that was explained first usually gets. The states a real phone sits in before that
+## answer (not asked yet, already refused) are what `set_permission_state()` puts the simulated phone in,
+## so the screen that stands in front of the prompt is the thing a check can render (OI-03).
+func request_permission(cap: String) -> int:
+	if not supports(cap):
+		return Permission.UNSUPPORTED
+	_permission_states[cap] = Permission.GRANTED
 	return Permission.GRANTED
 
 
-func request_permission(cap: String) -> int:
-	return Permission.GRANTED if supports(cap) else Permission.UNSUPPORTED
+## Dev aid: put the simulated phone in the permission state a real phone would be in, so the
+## explain-before-asking flow is walkable on a laptop and assertable in a check (OI-03). Deliberately
+## not written to `user://dev_sensors.json`: the next run should start from a phone that already said
+## yes, not from a refusal somebody simulated an hour ago.
+func set_permission_state(cap: String, state: int) -> bool:
+	if not supports(cap):
+		return false
+	_permission_states[cap] = state
+	return true
+
+
+func reset_permission_states() -> void:
+	_permission_states.clear()
 
 
 func location() -> Dictionary:

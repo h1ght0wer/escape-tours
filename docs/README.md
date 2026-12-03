@@ -21,9 +21,9 @@
 | Document | About |
 | --- | --- |
 | [design/guidelines.md](design/guidelines.md) | The rules to follow: layer boundaries, naming, strings, story data, puzzles, navigation, relay, sensors, failure handling, GDScript and engine-version rules, screen rules, test rules, pre-push checklist. |
-| [design/outstanding_issues.md](design/outstanding_issues.md) | OI-01 to OI-32, with the closed ones kept: shipping blockers (no export presets, no location plugin), group play (no TLS), content pipeline (story-pack `.pck` never packaged), robustness (checks inside the `.pck`), localisation and accessibility. Closed recently: a group whose relay restarted keeps the step its host had reached, a mounted story pack is provisional and stops being offered when its file goes, a save declares its shape and an unreadable one is refused rather than overwritten, a phone that loses its relay dials back into its room, what a phone that gave up on a room is offered instead of a dead end, whether rooms are persisted (they are not, by decision), the cursor conflict and what a stalled host means, what a refusal offers a player, measured room bursts, checks writing into a developer's profile, the download path. |
+| [design/outstanding_issues.md](design/outstanding_issues.md) | OI-01 to OI-32, with the closed ones kept: shipping blockers (no export presets, no location plugin), group play (no TLS), content pipeline (story-pack `.pck` never packaged), robustness (checks inside the `.pck`), localisation and accessibility. Closed recently: a permission is explained before this phone is asked for it, a group whose relay restarted keeps the step its host had reached, a mounted story pack is provisional and stops being offered when its file goes, a save declares its shape and an unreadable one is refused rather than overwritten, a phone that loses its relay dials back into its room, what a phone that gave up on a room is offered instead of a dead end, whether rooms are persisted (they are not, by decision), the cursor conflict and what a stalled host means, what a refusal offers a player, measured room bursts, checks writing into a developer's profile, the download path. |
 | [design/review_log.md](design/review_log.md) | Decisions taken while the project owner was not available to review them, one entry per commit: what was chosen, what was rejected and why, what was verified and what is still unproven. Written for review, not as a rule - confirm it, rewrite it or revert it. |
-| [decisions/README.md](decisions/README.md) | Index of ADR-0001 to ADR-0017, with a line each. |
+| [decisions/README.md](decisions/README.md) | Index of ADR-0001 to ADR-0018, with a line each. |
 | [puzzle_types.md](puzzle_types.md) | The registered puzzle types, the `PuzzleBase` contract, the `verify` methods, and how to add a type. |
 | [sensors_and_permissions.md](sensors_and_permissions.md) | Sensor layering, providers, permission mapping, gate staleness and accuracy, and what a native location plugin must implement. |
 | [ops/running_locally.md](ops/running_locally.md) | Commands, dev flags, running the relay, every `user://` path the app writes, authoring a story. |
@@ -70,3 +70,7 @@
   started the room starts it again (`recreated`), a member is told to ask for the new code. Persisting a
   cursor is deferred behind a relay that outlives its group (OI-10); the group's step surviving on the host's
   phone was OI-32 and is now what `recreated` does, which is why the ADR carries an amendment.
+- **ADR-0018** a permission is explained before this phone is asked for it: a story whose manifest needs a
+  permission the OS has never been asked about gets a rationale screen first (`ui/screens/permissions.gd`),
+  the rationale is a UI row rather than story text, a phone that already refused is not nagged because a
+  gated clue has an authored fallback (ADR-0008), and Settings is where a refusal is found again.

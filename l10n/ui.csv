@@ -115,6 +115,26 @@ PROBLEM_COPY,Copy message,Kopiér besked
 PROBLEM_COPIED,Message copied,Besked kopieret
 SENSOR_SIMULATED,Sensors are simulated,Sensorer er simulerede
 PERMISSION_LOCATION_RATIONALE,This story uses your location to know when you have arrived at a clue,Denne historie bruger din position til at vide hvornår du er fremme ved et spor
+PERMISSION_TITLE,Before your phone is asked,Før din telefon bliver spurgt
+PERMISSION_SUB,"This story wants something from your phone. Here is what it is for - you can say no.","Denne historie vil noget ved din telefon. Her er, hvad det er til - du kan sige nej."
+PERMISSION_LOCATION,Location,Position
+PERMISSION_CAMERA,Camera,Kamera
+PERMISSION_ACTIVITY,Steps,Trin
+PERMISSION_CAMERA_RATIONALE,"This story uses your camera so a clue can be answered with a photo of what you are standing in front of.","Denne historie bruger dit kamera, så et spor kan besvares med et foto af det, du står foran."
+PERMISSION_ACTIVITY_RATIONALE,This story counts your steps to know whether the group has walked the distance a clue asks for,Denne historie tæller dine trin for at vide om gruppen har gået den distance et spor kræver
+PERMISSION_STATUS_NOT_ASKED,Not asked yet,Endnu ikke spurgt
+PERMISSION_STATUS_GRANTED,Allowed,Tilladt
+PERMISSION_STATUS_DENIED,Not allowed,Ikke tilladt
+PERMISSION_STATUS_UNSUPPORTED,This phone cannot do that,Denne telefon kan ikke gøre det
+PERMISSION_ASK,Ask,Spørg
+PERMISSION_CONTINUE,Continue to the story,Fortsæt til historien
+PERMISSION_CONTINUE_HINT,"A clue that needs a place can still be confirmed out loud by the group, so a no does not end the story.","Et spor, der kræver et sted, kan stadig bekræftes højt af gruppen, så et nej slutter ikke historien."
+PERMISSION_GRANTED_FEEDBACK,Your phone allowed it,Din telefon tillod det
+PERMISSION_DENIED_FEEDBACK,Your phone said no,Din telefon sagde nej
+PERMISSION_UNSUPPORTED_FEEDBACK,"This phone cannot answer that, so the story uses its authored fallback","Denne telefon kan ikke gøre det, så historien bruger sin forfattede reserve"
+PERMISSION_REASK,Ask again,Spørg igen
+PERMISSION_REASK_HINT,"If your phone keeps saying no, it has to be changed in the phone's own settings.","Hvis din telefon bliver ved med at sige nej, skal det ændres i telefonens egne indstillinger."
+SETTINGS_PERMISSIONS,Permissions,Tilladelser
 GROUP_HOST_NOW,"%s is now the host and moves the group","%s er nu værten og flytter gruppen"
 GROUP_HOST_NOW_YOU,"You are now the host and move the group","Du er nu værten og flytter gruppen"
 GROUP_HOST_STALLED,"the previous host stopped answering","den tidligere vært svarede ikke længere"

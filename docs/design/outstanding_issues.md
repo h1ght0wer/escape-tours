@@ -45,15 +45,6 @@ readouts and the fallback path, not a device's GPS.
 reading a teleported position immediately, and `inside_radius()` widening by half the reported
 accuracy. Until then no story claim about location gameplay is verified **on a phone**.
 
-### OI-03 - the permission rationale is authored but never shown
-
-`platform/sensors/permissions.gd` maps each permission to its Android manifest entries, iOS plist
-keys and a `rationale_text_id`. No screen renders that rationale, so the OS prompt arrives with no
-explanation - the one thing that makes people deny a location request.
-
-*Close it:* a pre-prompt screen or dialog that renders `rationale_text_id` before
-`Sensors.request_permission(capability)`, plus a settings path to re-ask after a denial.
-
 ### OI-04 - iOS is a plan, not a path
 
 `ios/plugins/` is empty, the plist keys are listed in a doc, and `IosSensorProvider` has never run.
@@ -96,8 +87,8 @@ to keep group play LAN-only for v1.
 
 `PuzzleRegistry.PLANNED` lists `choice`, `combination_lock`, `sequence`, `photo_task`,
 `compass_bearing`, `tilt_find`, `walk_steps`, `timed_search` and `group_vote`; only `count_entry` and
-`text_entry` exist. `photo_task` needs the permission UI (OI-03) and has never written to
-`user://photos/`; `group_vote` needs a relay round trip the protocol does not have - ADR-0015 gives the
+`text_entry` exist. `photo_task` has never written to `user://photos/` (the permission UI it would need is built -
+OI-03 closed - nothing declares a camera story for it yet); `group_vote` needs a relay round trip the protocol does not have - ADR-0015 gives the
 room facts and one host cursor, and a vote is neither.
 
 *Close it:* build them one at a time following `docs/puzzle_types.md`, each with a step in a story and
@@ -291,6 +282,23 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
   `tests/ui_checks.gd::_check_a_recreated_room_keeps_its_step()` for the live-runtime, save-only and
   nothing-to-resume shapes. What it costs is written on ADR-0011 and ADR-0017: group play reads a save for the
   first time, and a group's continuity now sits on one phone's file.
+- A permission is explained before this phone is asked for it (was OI-03, ADR-0018): `App._go_to_story()`
+  decides which screen a started story gets - the play screen, unless the story's manifest needs a permission
+  whose state is `UNDETERMINED`, in which case `ui/screens/permissions.gd` comes first, with each permission's
+  name, what this phone has said about it, the sentence saying what it is for, and the button that asks
+  (`Sensors.request_permission(capability)`). `PermissionFlow` stopped hiding that sentence in a
+  `rationale_text_id` no code could resolve: `label_key` and `rationale_key` are `l10n/ui.csv` rows in en and
+  da, and `tests/l10n_checks.gd` checks them by name because they are data rather than `tr()` calls a screen
+  makes. A phone that already refused is not put back on the explanation at every story opening - the story
+  opens and a clue gated on a place falls back to being confirmed out loud (ADR-0008) - and the way back is the
+  permissions list in Settings, which names every permission this app declares and offers *Ask again* for the
+  ones this phone has not answered or refused. `Sensors.dev_set_permission()` and
+  `godot --headless --path . -- --unasked-permissions` put the simulated phone in the states a real phone sits
+  in, which is what makes the flow lookable and assertable on a laptop:
+  `tests/ui_checks.gd::_check_a_permission_is_explained_before_it_is_asked()` asserts the order (nothing had
+  been asked of the phone by the time the screen appeared), what the screen says, that a refusal still plays a
+  story, and that Settings re-asks and then stops offering. What a real OS answers, and how often it asks
+  again, is still a device question (OI-02, OI-21).
 - A phone that gave up on its room gets the room back as something to press (was OI-31):
   `Session.room_loss(kind)` names a room loss the way `Session._refusal` names a refusal - `ROOM_LOSS_RETRY`
   when this phone may press its own room again (the relay may still have it, or this phone is the one that

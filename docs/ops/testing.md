@@ -41,7 +41,7 @@ PASS  [relay] 167 checks                  room lifecycle, host handover, late jo
                                           the room, who in the room cannot play the story, the
                                           reconnect schedule a dropped phone follows, and a
                                           measured full-room burst
-PASS  [ui] 264 checks                     every script compiles, every screen builds,
+PASS  [ui] 286 checks                     every script compiles, every screen builds,
                                           the Create button works, puzzles answer correctly,
                                           a member who cannot play the host's story ends on
                                           the problem screen with the reason and an offer, a
@@ -51,14 +51,18 @@ PASS  [ui] 264 checks                     every script compiles, every screen bu
                                           goes back to the step its phone had reached - from
                                           the runtime it is standing on, from the save on
                                           disk, or honestly saying there was nothing to
-                                          resume - a handover says who moves the group, a
-                                          phone that is dialling its relay back says so on
-                                          the screen it is already on, a phone that gave up
-                                          on a room is offered that room or the join screen,
-                                          and the play screen's debug sensor panel moves the
-                                          position a gate measures without leaving the story
-PASS  [l10n] 8 checks                     CSV imported, en+da resolve, every tr() key has a
-                                          row in both languages, no row is empty, and a
+                                          resume - a permission this phone has never been
+                                          asked for is explained before anything asks, a
+                                          refused permission still plays the story and is
+                                          found again in Settings, a handover says who moves
+                                          the group, a phone that is dialling its relay back
+                                          says so on the screen it is already on, a phone that
+                                          gave up on a room is offered that room or the join
+                                          screen, and the play screen's debug sensor panel
+                                          moves the position a gate measures without leaving
+                                          the story
+PASS  [l10n] 9 checks                     CSV imported, en+da resolve, every tr() key has a
+                                          row in both languages, no row is empty, a
                                           formatted string asks for the same placeholders in
                                           both languages, in the same order
 ALL CHECKS PASSED
@@ -284,8 +288,10 @@ Simulated sensors are on by default (`use_mock_sensors`), which is what makes se
 on a laptop. Four ways to control the simulated phone, in the order they are read:
 
 - Command line and environment, honoured only while developer tools are on:
-  `-- --gps 55.69065,12.57221,40 --heading 90 --steps 1200 --no-gps`, or `ESCAPE_TOURS_GPS`,
-  `ESCAPE_TOURS_HEADING`, `ESCAPE_TOURS_STEPS`, `ESCAPE_TOURS_NO_GPS`. A coordinate that is malformed or
+  `-- --gps 55.69065,12.57221,40 --heading 90 --steps 1200 --no-gps --unasked-permissions`, or `ESCAPE_TOURS_GPS`,
+  `ESCAPE_TOURS_HEADING`, `ESCAPE_TOURS_STEPS`, `ESCAPE_TOURS_NO_GPS`. `--unasked-permissions` is the same kind of
+  aid on the other side of a sensor: it puts every permission this app declares back to *not asked yet* on the
+  simulated phone, which is the state that makes the explanation screen appear before a story (OI-03). A coordinate that is malformed or
   out of range is refused with a reason rather than moved somewhere plausible.
 - `user://dev_sensors.json`, read once at startup:
   `{"latitude": 55.6917, "longitude": 12.5683, "accuracy_m": 8.0, "heading": 90.0, "steps": 1200}`.
@@ -297,11 +303,13 @@ on a laptop. Four ways to control the simulated phone, in the order they are rea
 - In checks: `Sensors.dev_set_position(lat, lon, accuracy_m)`, `Sensors.dev_teleport_to("<target id>")`,
   `Sensors.dev_nudge(north_m, east_m)`, `Sensors.dev_set_fix(bool)`, `Sensors.dev_face_target(id)`,
   `Sensors.dev_set_heading(deg)`, `Sensors.dev_set_steps(count)`, `Sensors.dev_advance_steps(n)`,
-  `Sensors.dev_save_sim_config()`, `Sensors.dev_clear_sim_config()`. These return `false` instead of
+  `Sensors.dev_save_sim_config()`, `Sensors.dev_clear_sim_config()`, and `Sensors.dev_set_permission(capability,
+  state)` / `Sensors.dev_reset_permissions()`, which put the simulated phone's answer to a permission prompt into
+  *not asked yet*, *allowed* or *refused* (OI-03). All of them return `false` instead of
   silently doing nothing when the mock provider is not the one answering GPS - assert that return value
   in any test you write.
 
-Four behaviours to re-test whenever `platform/sensors/` changes:
+Five behaviours to re-test whenever `platform/sensors/` changes:
 
 - **Staleness**: after teleporting, a gate must read the new position immediately. A dev aid refreshes
   the cached reading itself, and `Sensors.current_location()` re-reads once a cached value is older than
@@ -311,6 +319,10 @@ Four behaviours to re-test whenever `platform/sensors/` changes:
   300 m away does not pass one.
 - **Metres, not degrees**: a nudge goes through `GeoMath.destination_lat_lon()`, so 100 m moves the phone
   100 m. A lat/lon delta would move it 11 km per metre and every gate would read a group miles away.
+- **A permission state is not a sensor reading**: an unasked permission for a story that needs it gets
+  explained before anything asks (`ui/screens/permissions.gd`), asking happens only from that screen or the
+  permissions list in Settings, and a refused permission leaves the gate to its authored `fallback` rather than
+  stopping the story (ADR-0018, OI-03).
 - **A lost fix clears the cached position**: when `location()` fails, `current_location()` reports the
   failure rather than the last good reading, so a gate answers `available: false` instead of walking the
   story on a place the phone no longer stands at. `StoryConditions` puts that in `unavailable`, which is

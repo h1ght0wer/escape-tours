@@ -11,6 +11,8 @@ var mock_toggle: CheckButton
 var sfx_slider: HSlider
 var music_slider: HSlider
 var relay_field: LineEdit
+var permissions_box: VBoxContainer
+var permissions_hint: Label
 
 
 func build() -> void:
@@ -49,6 +51,17 @@ func build() -> void:
 	add_control(UiStyle.muted(Sensors.summary()))
 	add_control(UiStyle.muted(DevConfig.describe()))
 
+	_add_header(tr("SETTINGS_PERMISSIONS"))
+	permissions_box = VBoxContainer.new()
+	permissions_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	permissions_box.add_theme_constant_override("separation", UiMetrics.GAP_SMALL)
+	add_control(permissions_box)
+	permissions_hint = UiStyle.muted(tr("PERMISSION_REASK_HINT"))
+	permissions_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	permissions_hint.visible = false
+	add_control(permissions_hint)
+	_build_permission_rows()
+
 	var reset_button := UiStyle.quiet_button(tr("SETTINGS_RESET"))
 	reset_button.pressed.connect(_on_reset)
 	add_control(reset_button)
@@ -70,6 +83,50 @@ func build() -> void:
 
 func _add_header(text: String) -> void:
 	add_control(UiStyle.label(text, UiMetrics.FONT_H2))
+
+
+## Every permission this app can ever declare, what this phone has said about it, and the way to ask
+## again after a denial (OI-03). The rationale screen is about the story being played; this list is about
+## the device, so it does not filter by manifest - a player who denied location last week needs to find
+## it here whatever they are about to play.
+func _build_permission_rows() -> void:
+	for child in permissions_box.get_children():
+		permissions_box.remove_child(child)
+		child.queue_free()
+
+	var refused := false
+	for permission: String in PermissionFlow.PERMISSIONS:
+		var entry: Dictionary = PermissionFlow.PERMISSIONS[permission]
+		var capability := String(entry.get("capability", ""))
+		var state: int = Sensors.permission_state(capability)
+		var caption := UiStyle.label("%s - %s" % [
+			tr(PermissionFlow.label_key(permission)),
+			tr(PermissionFlow.status_key(state)),
+		])
+		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		permissions_box.add_child(caption)
+		if PermissionFlow.may_be_asked(state):
+			var ask := UiStyle.quiet_button(tr("PERMISSION_REASK"))
+			ask.pressed.connect(_on_permission_reask.bind(capability))
+			permissions_box.add_child(ask)
+			if state == SensorProvider.Permission.DENIED:
+				refused = true
+
+	# Only worth saying when something was refused: on most devices a second ask is refused by the OS
+	# until the player changes it themselves, and that is the sentence this row exists to give them.
+	permissions_hint.visible = refused
+
+
+func _on_permission_reask(capability: String) -> void:
+	var state: int = Sensors.request_permission(capability)
+	Log.info("Permission re-asked from settings for '%s': %s" % [capability, PermissionFlow.status_text(state)], "Settings")
+	if state == SensorProvider.Permission.GRANTED:
+		set_feedback(tr("PERMISSION_GRANTED_FEEDBACK"), true)
+	elif state == SensorProvider.Permission.DENIED:
+		set_feedback(tr("PERMISSION_DENIED_FEEDBACK"), false)
+	else:
+		set_feedback(tr("PERMISSION_UNSUPPORTED_FEEDBACK"), false)
+	_build_permission_rows()
 
 
 func _add_toggle(text: String, key: String) -> CheckButton:
