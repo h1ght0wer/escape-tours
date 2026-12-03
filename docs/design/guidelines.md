@@ -157,10 +157,12 @@ that says why - a guideline is not a law, it is the default someone else has to 
   started a room may start it again, and then `room_renewed` says so with the new code.
 - **A room is not a durable object** (ADR-0017). `RoomSnapshot` is a live roster plus the latest cursor, and
   nothing in `net/server/` may write room state to disk. What survives a relay restart is the room *code* and
-  the `recreated` path above - never a save. Making a room outlive its members is OI-10's decision to reopen
-  (or OI-32's cheaper route of resuming from the host phone's own save), and it has to arrive with a
-  `schema_version` to migrate, a rule for what counts as stale, a `RoomCode.generate()` that knows restored
-  codes, and a store path the checks can point elsewhere - the problem OI-19 was closed for.
+  the `recreated` path above: the phone that re-hosts seeds the new room from its own progress - the runtime it
+  is standing in, or the save it wrote for that story - and announces that cursor instead of starting the story
+  again (OI-32). The relay still stores nothing. Persisting room state on the relay is OI-10's decision to
+  reopen, and it has to arrive with a `schema_version` to migrate, a rule for what counts as stale, a
+  `RoomCode.generate()` that knows restored codes, and a store path the checks can point elsewhere - the problem
+  OI-19 was closed for.
 - Text that leaves a phone for a whole room is bounded where it is produced: `NetMsg.trim_reason()` makes
   a refusal reason one line of at most `MAX_REASON_LENGTH`, and `NetMsg.sanitize()` applies it again so
   one broken client cannot send its log to eight phones.
@@ -229,7 +231,9 @@ that says why - a guideline is not a law, it is the default someone else has to 
   write one, so `SaveStore.can_overwrite()` is what stands between those and a file this build cannot
   read, and a resume reads the save before it starts anything so it cannot leave a step-one runtime that
   would save over it. Removing such a file is a player's decision, on a screen, never a fallback a
-  function takes (ADR-0011, ADR-0014).
+  function takes (ADR-0011, ADR-0014). The same rule holds when a save resumes a *room*: the host says it
+  cannot resume rather than announcing a step it cannot back, and a fresh start is something the player
+  presses (OI-32).
 - Never let a check pass by weakening the check. If an assertion is wrong, fix the code or write down
   in `docs/design/outstanding_issues.md` why the expectation changed.
 

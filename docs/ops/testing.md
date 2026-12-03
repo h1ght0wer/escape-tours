@@ -41,17 +41,21 @@ PASS  [relay] 167 checks                  room lifecycle, host handover, late jo
                                           the room, who in the room cannot play the story, the
                                           reconnect schedule a dropped phone follows, and a
                                           measured full-room burst
-PASS  [ui] 243 checks                     every script compiles, every screen builds,
+PASS  [ui] 264 checks                     every script compiles, every screen builds,
                                           the Create button works, puzzles answer correctly,
                                           a member who cannot play the host's story ends on
                                           the problem screen with the reason and an offer, a
                                           save this build cannot read says so on the problem
                                           screen and is only removed by the button that
-                                          discards it, a handover says who moves the group, a
-                                          phone that is dialling its relay back says so on the
-                                          screen it is already on, a phone that gave up on a
-                                          room is offered that room or the join screen, and
-                                          the play screen's debug sensor panel moves the
+                                          discards it, a room that had to be started again
+                                          goes back to the step its phone had reached - from
+                                          the runtime it is standing on, from the save on
+                                          disk, or honestly saying there was nothing to
+                                          resume - a handover says who moves the group, a
+                                          phone that is dialling its relay back says so on
+                                          the screen it is already on, a phone that gave up
+                                          on a room is offered that room or the join screen,
+                                          and the play screen's debug sensor panel moves the
                                           position a gate measures without leaving the story
 PASS  [l10n] 8 checks                     CSV imported, en+da resolve, every tr() key has a
                                           row in both languages, no row is empty, and a
@@ -190,12 +194,15 @@ scenarios, each against a relay of its own:
    while the room keeps playing, and must notice, dial back, ask for the room by the code it remembers,
    land on the step the group is on, and be the one that asks the host to continue. Nothing about the
    relay changes here; only the phone does.
-3. **`--role survivor` + `--role joiner`** - the dramatic one: the script **kills the relay** under a
-   playing host and starts a fresh one on the same port. The survivor must notice the loss, keep dialling
+3. **`--role survivor` + `--role joiner`** - the dramatic one: the script **kills the relay** under a host
+   that is mid-story and starts a fresh one on the same port. The survivor must notice the loss, keep dialling
    (its first retry lands while the relay is still down), ask for the code it remembers, take the refusal,
-   start the same story again under a new code, and be joined by the joiner that reads that new code. The
-   group's step is gone with the relay and that is the decided shape of a relay restart rather than a defect
-   (ADR-0017); what this scenario proves is that the group finds each other again.
+   start the same story again under a new code **on the step it had reached**, and be joined by the joiner that
+   reads that new code and has to land on the same step. The survivor runs with `-- --drop-runtime`, so the
+   runtime is gone before the relay is and the only thing left to resume a room from is the save it wrote -
+   the case a phone that restarted has. The step it reached travels between the probes in
+   `user://net_probe_step.txt`, so the joiner's landing is compared against the survivor's own progress rather
+   than against a number written in the script (ADR-0017's amendment, OI-32).
 
 It fails if any of that is missing. Probes and relays run against a temp `user://` (`XDG_DATA_HOME`), so
 the join code one probe writes for another never lands in your own profile. Logs are printed at the end and
@@ -246,9 +253,11 @@ Now restart the relay mid-story: Ctrl+C in terminal 1, then `tools/run_server.sh
 "reconnecting to the relay, attempt 1 of 6" on the screen they are already on - neither is sent to a
 problem screen for a few seconds of silence - and both dial back within the schedule. The room the relay
 held died with it, which is the decided behaviour rather than a defect (ADR-0017), so the window that started
-the room says so on its feed, starts the same story
-again under a new code, and shows that code in its lobby; the member window is told the room is gone and is
-taken to the join screen, where the new code it has been given can be typed in (OI-31). A window that gave up
+the room says so on its feed, starts the same story again under a new code **on the step it had reached**, and
+shows that code in its feed - "Room ZZZ-333 continues where this phone left it: 2 of 5 steps done"; the member
+window is told the room is gone and is taken to the join screen, where the new code it has been given can be
+typed in (OI-31), and the member that types it in walks straight onto the step the group is on rather than back
+to the beginning (OI-32). A window that gave up
 on dialling at all gets the same choice on the problem screen - *Try room ABC-DE2 again*, or *Join a room with a
 code* - instead of a Retry that only reloads the story. Scenario 3 of
 `tools/net_smoke.sh` is this accident with the relay, and scenario 2 is the ordinary one: a phone that

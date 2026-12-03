@@ -73,25 +73,6 @@ game.
 *Close it:* use `Router.push()` for forward navigation where a hierarchy exists, and update the back
 expectations in `tests/ui_checks.gd`, which encode the current behaviour on purpose.
 
-### OI-32 - a group whose relay restarted starts the story again at the first step
-
-ADR-0017 decided rooms are ephemeral, so this is the price of that decision rather than a bug: when the
-relay dies under a playing group, the phone that started the room re-hosts the same story, and
-`Session.start_group_play()` builds a fresh `StoryRuntime` - the group is back at step one under a new code.
-Every phone already wrote a `user://saves/<story_id>.json` on the way there (`Session.save_progress()` runs
-after each solved step and each advance in group play too), and group play never reads one: only
-`resume_saved()`, which is solo, loads a save. So the group's step exists on every phone in the room and
-nowhere the room can reach it.
-
-*Close it:* let the phone that recreates a room seed it from its own save - restore the runtime before
-`client.announce_started()`, which puts the recovered cursor under ADR-0015's existing rule that the host's
-cursor is the room's truth - and show it as its own `room_renewed` kind rather than a silent restart. It
-makes group play read a save for the first time, which is why the save shape was given a version and a
-migration path first (was OI-17): a host whose save this build cannot read has to hand the group a refusal,
-not a wrong step. ADR-0011's "group play does not depend on these files" has to be amended with it. Prove it
-by extending `tools/net_smoke.sh` scenario 3: the survivor re-hosts on the step it had reached, not the first
-one.
-
 ### OI-08 - the relay is plain `ws://` with a room code as its only gate
 
 `Settings.relay_url()` accepts any `ws://` address and membership is proven only by knowing the
@@ -253,8 +234,8 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
   (`Session.discard_unreadable_save()`, which refuses when the save reads fine).
   `tests/engine_checks.gd::_check_save_shapes()` proves the migration, each refusal, the blocked overwrite and
   the file surviving both; `tests/ui_checks.gd::_check_an_unreadable_save_says_so()` walks the menu's Resume
-  button, the screen's wording, and the discard starting the story at its first step. Group play still does
-  not read a save (ADR-0017); OI-32 is what changes that, and it is the reason this was closed first.
+  button, the screen's wording, and the discard starting the story at its first step. Group play did not read
+  a save at the time (ADR-0017); OI-32 is what changed that, and it is the reason this was closed first.
 
 - Whether rooms are persisted was decided rather than drifted into (was OI-09): ADR-0017 makes a room a live
   roster plus the latest cursor that dies with its members, the relay gains no file path, and a relay restart
@@ -263,8 +244,9 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
   a cursor was worked through and deferred behind a relay that outlives its group (OI-10): a restored room
   needs a schema to migrate, a rule for what counts as stale, a `RoomCode.generate()` that knows restored
   codes so a new group cannot take one, a store path the checks can point elsewhere (the problem OI-19 was
-  closed for), and a widening of what ADR-0001 lets the relay do. What the decision leaves behind - a group
-  back at step one - is tracked as OI-32.
+  closed for), and a widening of what ADR-0001 lets the relay do. What the decision left behind - a group back
+  at step one - was tracked as OI-32, which has since closed it: the phone that re-hosts a room seeds the new
+  room from its own progress, so `recreated` no longer means the story starts again.
 
 - A phone that loses its relay dials back instead of quitting (was OI-07): `ReconnectPolicy` owns the
   schedule - six retries at 1, 2, 4, 8, 16 and 16 s, 47 s in total, inside the relay's own 120 s room
@@ -286,6 +268,29 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
   room and asserts it lands back in the same code and keeps playing, and scenario 3 kills the relay under a
   playing host and asserts it notices, keeps dialling, asks for the code it remembered, takes the refusal,
   and hosts the same story again in a room a second phone joins (ADR-0016, ADR-0015).
+- A group whose relay restarted keeps the step its host had reached (was OI-32): `recreated` no longer means
+  the story starts again. `Session._resume_recreated_room()` seeds the new room from this phone's own progress,
+  in that order - the runtime it is still standing on, when the relay went away and this phone did not;
+  otherwise the save it wrote for that story, read through `SaveStore.read_save()`, which is the same shape and
+  version check a resume from the menu goes through; and if there is neither, nothing at all, so a room that had
+  not started yet keeps its lobby and its Start button and no line claims progress this phone does not have. The
+  recovered cursor goes into `client.announce_started()` before this phone shows its story again, so the step
+  comes back under ADR-0015's rule that the host's cursor is the room's truth: the room is told the story has
+  already started, and a phone that joins a room that is already playing is put on that step by
+  `Session._sync_member_with_room()`, which now runs for a fresh join as well as for a rejoin. A save this build
+  cannot read is still a refusal rather than a restart: the host says so on the team feed
+  (`NET_ROOM_RESUME_FAILED`) and does not announce a step it cannot back - OI-17's rule reached from the other
+  side. `StoryRuntime.restore_state()` had to be told what it answers: `ok` now means "this state fits this
+  story", not "the gate is satisfied here" - standing at a clue the group has not opened is where the player was,
+  and refusing that would turn a resume into a refusal and let the next automatic save write a step-one story
+  over the file. The sentence a player is left with names the live room code (`NET_ROOM_RESUMED`), because a
+  screen keeps one feed line and this one arrives after "this phone started a new room: %s". Proved by
+  `tools/net_smoke.sh` scenario 3 with `-- --drop-runtime` - the survivor walks to step `windows`, leaves play so
+  that only the save is left, the relay is killed under it, re-hosts on `windows`, and the joiner, which knows
+  nothing but the step written in `user://net_probe_step.txt`, has to land on `windows` too - and by
+  `tests/ui_checks.gd::_check_a_recreated_room_keeps_its_step()` for the live-runtime, save-only and
+  nothing-to-resume shapes. What it costs is written on ADR-0011 and ADR-0017: group play reads a save for the
+  first time, and a group's continuity now sits on one phone's file.
 - A phone that gave up on its room gets the room back as something to press (was OI-31):
   `Session.room_loss(kind)` names a room loss the way `Session._refusal` names a refusal - `ROOM_LOSS_RETRY`
   when this phone may press its own room again (the relay may still have it, or this phone is the one that

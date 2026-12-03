@@ -12,11 +12,14 @@ extends Node
 ## start, the guest was refused when it tried to move the group, and the host's cursor arrived at the
 ## guest (ADR-0015).
 ##
-## `survivor`, `blip` and `joiner` are the OI-07 trio. `blip` drops its own socket inside a room that is
-## still playing and must be back in the same room by the same code. The script kills the relay under the
-## `survivor` and starts a fresh one: it must notice the loss, keep dialling, ask for the room code it
-## remembers, take the refusal when that room turns out to be gone, re-create it with the same story, and
-## be joined again by the `joiner`. A client that gives up on the first failure fails these probes.
+## The relay is killed under the `survivor` and a fresh one is started: it must notice the loss, keep
+## dialling, ask for the room code it remembers, take the refusal when that room turns out to be gone, and
+## host the same story again - **on the step it had reached**, not at the beginning (OI-07, ADR-0017,
+## OI-32). To make that provable the survivor starts the story and walks two narrative steps before the
+## relay goes, writes the step it reached into `user://net_probe_step.txt` for the `joiner` to compare
+## against, and re-joins the joiner onto that step. With `-- --drop-runtime` it also leaves play first, so
+## what has to rebuild the room is the save on disk rather than a live runtime - the case a phone that
+## restarted has.
 ##
 ## `blip` also presses what the problem screen offers a phone that gave up on its room (OI-31): a `join`
 ## for the room it remembers. The relay still has this peer in that room, so it answers by handing the
@@ -28,11 +31,16 @@ extends Node
 
 const STORY_ID := "harbour_windows"
 const CODE_FILE := "user://net_probe_code.txt"
+## The step the survivor had reached, so the joiner can assert it landed on the same one (OI-32).
+const STEP_FILE := "user://net_probe_step.txt"
 const TIMEOUT_SECONDS := 25.0
 ## The survivor waits through a relay restart and the retry schedule behind it (1+2+4+8+16+16 s).
 const SURVIVOR_TIMEOUT_SECONDS := 70.0
 ## The joiner polls the code file, which the survivor rewrites once its new room exists.
 const JOIN_TRY_SECONDS := 2.0
+## How far into the story the survivor walks before the relay is killed. Two narrative steps is enough to
+## be a step other than the first one, which is the whole difference OI-32 is about.
+const STEPS_TO_REACH := 2
 
 ## The sentence RoomManager answers a non-host cursor with (ADR-0015), matched by substring so the
 ## probe does not depend on the protocol number inside it.
@@ -68,6 +76,15 @@ var saw_retried_dial := false
 var saw_room_gone := false
 var saw_rejoined := false
 var renewed_kind := ""
+## Survivor (OI-32): how far it got before the relay went, and what the re-hosted room came back to.
+var played := false
+var advances_tried := 0
+var reached_step := ""
+var saw_resumed_step := false
+var saw_room_started_again := false
+## `-- --drop-runtime`: leave play before the relay goes, so the re-hosted room has to be rebuilt from the
+## save on disk rather than from a runtime that happens to still be alive.
+var drop_runtime := false
 ## Blip (OI-31): did pressing the room offer get an answer from the relay, and did this phone stay put?
 var pressed_room_offer := false
 var saw_press_answer := false
@@ -75,6 +92,8 @@ var first_code := ""
 var written_code := ""
 var last_code := ""
 var last_join_try := 0.0
+## Joiner (OI-32): it reached the re-hosted room and landed on the step that room had already reached.
+var saw_joined_step := false
 
 
 func _ready() -> void:
@@ -83,6 +102,7 @@ func _ready() -> void:
 		role = "host"
 
 	print("probe[%s] relay: %s" % [role, DevConfig.server_url()])
+	drop_runtime = DevConfig.has_flag("drop-runtime")
 
 	if Session.client == null:
 		_fail("Session did not create a room client")
@@ -207,8 +227,8 @@ func _run_guest() -> void:
 
 ## The relay is killed under this probe by tools/net_smoke.sh. Everything after that is the OI-07
 ## contract: notice the loss, keep dialling, ask for the room code this phone remembers, take the relay's
-## refusal when that room turns out to be gone, and end up hosting the same story again in a room the
-## joiner can reach.
+## refusal when that room turns out to be gone, and end up hosting the same story again - on the step it
+## had reached (OI-32), with the joiner landing on that step too.
 func _run_survivor() -> void:
 	var snapshot := Session.client.snapshot
 	if snapshot == null:
@@ -218,6 +238,10 @@ func _run_survivor() -> void:
 		print("probe[survivor] room %s is up; the script will kill the relay now" % RoomCode.for_display(snapshot.code))
 		return
 
+	if not played:
+		_walk_into_the_story(snapshot)
+		return
+
 	if not saw_retried_dial or not saw_room_gone:
 		return
 
@@ -225,8 +249,78 @@ func _run_survivor() -> void:
 		return
 	if snapshot.member_count() < 2:
 		return
-	print("probe[survivor] room %s has %d players again after %s" % [
-		RoomCode.for_display(snapshot.code), snapshot.member_count(), renewed_kind
+	_check_resumed_room(snapshot)
+
+
+## OI-32 has to be provable, so the survivor is not merely connected when the relay goes - it is mid-story.
+## It starts the story, walks the first narrative steps, and writes the step it reached into a file the
+## joiner reads. With `-- --drop-runtime` it then leaves play, which is what a phone that restarted looks
+## like: the runtime is gone and only the save is left to rebuild the room from.
+func _walk_into_the_story(snapshot: RoomSnapshot) -> void:
+	if Session.runtime == null:
+		if not bool(snapshot.started):
+			var started: Dictionary = Session.start_group_play()
+			if not bool(started.get("ok", false)):
+				_fail("start_group_play failed: %s" % String(started.get("reason", "")))
+				return
+			print("probe[survivor] story started at step '%s'" % Session.runtime.current_step_id)
+			return
+		return
+
+	while advances_tried < STEPS_TO_REACH:
+		var moved: Dictionary = Session.advance_narrative()
+		if not bool(moved.get("ok", false)):
+			# The step is gated by a place this simulated phone is not standing at, so do what a group
+			# would do: confirm out loud, which opens the authored fallback (ADR-0014), then move.
+			var confirmed: Dictionary = Session.confirm_presence()
+			if not bool(confirmed.get("ok", false)):
+				print("probe[survivor] stopped at '%s': %s" % [
+					Session.runtime.current_step_id, String(moved.get("reason", ""))
+				])
+				break
+			moved = Session.advance_narrative()
+			if not bool(moved.get("ok", false)):
+				print("probe[survivor] still stuck at '%s': %s" % [
+					Session.runtime.current_step_id, String(moved.get("reason", ""))
+				])
+				break
+		advances_tried += 1
+
+	reached_step = Session.runtime.current_step_id
+	if reached_step == String(Session.runtime.story.entry_step_id):
+		_fail("the survivor never got past the first step, so the resume would prove nothing")
+		return
+	_write_step(reached_step)
+	print("probe[survivor] the story is at step '%s' with %d players" % [
+		reached_step, snapshot.member_count()
+	])
+	if drop_runtime:
+		print("probe[survivor] leaving play, so only the save on disk is left to resume from")
+		Session.leave_play()
+	played = true
+
+
+func _check_resumed_room(snapshot: RoomSnapshot) -> void:
+	if Session.runtime == null:
+		_fail("the re-hosted room never put this phone back on the story")
+		return
+	if Session.runtime.current_step_id != reached_step:
+		_fail("the re-hosted room resumed at '%s' instead of the step it had reached ('%s')" % [
+			Session.runtime.current_step_id, reached_step
+		])
+		return
+	saw_resumed_step = true
+	if not snapshot.started:
+		_fail("the re-hosted room was never told the story had already started")
+		return
+	if String(snapshot.story_state.get("step_id", "")) != reached_step:
+		_fail("the room's cursor is '%s', not the step this phone resumed on ('%s')" % [
+			String(snapshot.story_state.get("step_id", "")), reached_step
+		])
+		return
+	saw_room_started_again = true
+	print("probe[survivor] room %s resumed on step '%s' with %d players after %s" % [
+		RoomCode.for_display(snapshot.code), Session.runtime.current_step_id, snapshot.member_count(), renewed_kind
 	])
 	_finish()
 
@@ -241,8 +335,24 @@ func _run_joiner() -> void:
 		if Session.client.is_host():
 			_fail("the joiner was told it is the host of the room it joined")
 			return
-		print("probe[joiner] joined room %s as peer %d, %d players" % [
-			RoomCode.for_display(snapshot.code), Session.client.my_id(), snapshot.member_count()
+		if not snapshot.started:
+			# The survivor re-hosts the room and announces the resumed cursor; a join that beat it waits
+			# for the announcement rather than failing on a room that is one message from started.
+			return
+		var expected := _read_step()
+		if Session.runtime == null:
+			if elapsed > 12.0:
+				_fail("the joiner never was put on the story the room had already started")
+			return
+		if not expected.is_empty() and Session.runtime.current_step_id != expected:
+			_fail("the joiner landed on '%s' instead of the room's step '%s'" % [
+				Session.runtime.current_step_id, expected
+			])
+			return
+		saw_joined_step = true
+		print("probe[joiner] joined room %s as peer %d, %d players, on step '%s'" % [
+			RoomCode.for_display(snapshot.code), Session.client.my_id(), snapshot.member_count(),
+			Session.runtime.current_step_id
 		])
 		_finish()
 		return
@@ -413,6 +523,24 @@ func _write_code(code: String) -> void:
 	print("probe[%s] join code %s written to %s" % [role, RoomCode.for_display(code), CODE_FILE])
 
 
+## The step the survivor had reached, written for the joiner to compare its own landing against (OI-32).
+## Same trick as the code file: two processes, one directory, no channel between them.
+func _write_step(step_id: String) -> void:
+	var file := FileAccess.open(STEP_FILE, FileAccess.WRITE)
+	if file == null:
+		Log.warn("Could not write %s" % STEP_FILE, "NetProbe")
+		return
+	file.store_string(step_id)
+	file.close()
+	print("probe[%s] reached step '%s' written to %s" % [role, step_id, STEP_FILE])
+
+
+func _read_step() -> String:
+	if not FileAccess.file_exists(STEP_FILE):
+		return ""
+	return FileAccess.get_file_as_string(STEP_FILE).strip_edges()
+
+
 func _finish() -> void:
 	if finished:
 		return
@@ -428,12 +556,16 @@ func _finish() -> void:
 	elif role == "survivor":
 		# The whole of OI-07 in one run: the loss was noticed, the dial was retried rather than
 		# abandoned, the remembered room code was asked for and taken no for an answer, and the same
-		# story is being hosted again in a room a second phone reached.
+		# story is being hosted again in a room a second phone reached - on the step this phone had
+		# reached, not at the beginning (OI-32).
 		_require(saw_reconnecting, "the client noticed the relay died and started retrying")
 		_require(saw_retried_dial, "a retry actually got the socket back")
 		_require(saw_room_gone, "the client asked for the room code it remembered")
 		_require(renewed_kind == "recreated", "the client re-created its room instead of quitting")
 		_require(first_code != written_code, "the re-created room has a new code")
+		_require(not reached_step.is_empty(), "the survivor was mid-story when the relay went")
+		_require(saw_resumed_step, "the re-created room resumed on the step it had reached")
+		_require(saw_room_started_again, "the re-created room was told the story had already started")
 	elif role == "blip":
 		# The common case rather than the dramatic one: the relay never went away, this phone did, and
 		# the room it came back to is the same room with the same code (OI-07).
@@ -447,6 +579,7 @@ func _finish() -> void:
 		_require(saw_press_answer, "pressing the room offer got an answer from the relay")
 	else:
 		_require(not last_code.is_empty(), "the joiner reached the survivor's re-created room")
+		_require(saw_joined_step, "the joiner landed on the step the room had already reached")
 
 	if failures.is_empty():
 		print("PROBE OK [%s]" % role)

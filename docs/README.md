@@ -21,7 +21,7 @@
 | Document | About |
 | --- | --- |
 | [design/guidelines.md](design/guidelines.md) | The rules to follow: layer boundaries, naming, strings, story data, puzzles, navigation, relay, sensors, failure handling, GDScript and engine-version rules, screen rules, test rules, pre-push checklist. |
-| [design/outstanding_issues.md](design/outstanding_issues.md) | OI-01 to OI-32, with the closed ones kept: shipping blockers (no export presets, no location plugin), group play (no TLS, a group whose room died with the relay restarts at the first step), content pipeline (story-pack `.pck` never packaged), robustness (checks inside the `.pck`), localisation and accessibility. Closed recently: a mounted story pack is provisional and stops being offered when its file goes, a save declares its shape and an unreadable one is refused rather than overwritten, a phone that loses its relay dials back into its room, what a phone that gave up on a room is offered instead of a dead end, whether rooms are persisted (they are not, by decision), the cursor conflict and what a stalled host means, what a refusal offers a player, measured room bursts, checks writing into a developer's profile, the download path. |
+| [design/outstanding_issues.md](design/outstanding_issues.md) | OI-01 to OI-32, with the closed ones kept: shipping blockers (no export presets, no location plugin), group play (no TLS), content pipeline (story-pack `.pck` never packaged), robustness (checks inside the `.pck`), localisation and accessibility. Closed recently: a group whose relay restarted keeps the step its host had reached, a mounted story pack is provisional and stops being offered when its file goes, a save declares its shape and an unreadable one is refused rather than overwritten, a phone that loses its relay dials back into its room, what a phone that gave up on a room is offered instead of a dead end, whether rooms are persisted (they are not, by decision), the cursor conflict and what a stalled host means, what a refusal offers a player, measured room bursts, checks writing into a developer's profile, the download path. |
 | [design/review_log.md](design/review_log.md) | Decisions taken while the project owner was not available to review them, one entry per commit: what was chosen, what was rejected and why, what was verified and what is still unproven. Written for review, not as a rule - confirm it, rewrite it or revert it. |
 | [decisions/README.md](decisions/README.md) | Index of ADR-0001 to ADR-0017, with a line each. |
 | [puzzle_types.md](puzzle_types.md) | The registered puzzle types, the `PuzzleBase` contract, the `verify` methods, and how to add a type. |
@@ -68,5 +68,5 @@
 - **ADR-0017** a room is not a durable object: `RoomSnapshot` is a live roster plus the latest cursor, the
   relay writes no room state to disk, and a relay restart is recovered by the room *code* - the phone that
   started the room starts it again (`recreated`), a member is told to ask for the new code. Persisting a
-  cursor is deferred behind a relay that outlives its group (OI-10); the group's step surviving on the
-  host's phone is OI-32.
+  cursor is deferred behind a relay that outlives its group (OI-10); the group's step surviving on the host's
+  phone was OI-32 and is now what `recreated` does, which is why the ADR carries an amendment.

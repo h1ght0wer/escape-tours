@@ -51,7 +51,9 @@ Then point phones at `ws://<your machines LAN address>:9000` (Settings on the ph
 
 ```bash
 tools/run_checks.sh    # story lint + engine checks + relay checks + UI checks + localisation checks
-tools/net_smoke.sh     # live two-process test: relay + host probe + guest probe over WebSockets
+tools/net_smoke.sh     # live relay test: a relay process plus client probes over WebSockets, in three
+                       # scenarios - a two-phone room, a phone that drops its own socket, and the relay
+                       # being killed under a host that is mid-story
 ```
 
 Both exit non-zero on failure, so they are the CI entry points. `tools/run_checks.sh` runs

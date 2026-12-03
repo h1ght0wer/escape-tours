@@ -74,3 +74,13 @@ ever makes a room worth keeping past its members, it should become "restored", a
 to the same end - a group resuming on the host phone's own save. If a member's local progress ever becomes
 independent of the host's cursor - the trigger ADR-0015 names - the re-join needs a real merge rather than a
 snapshot.
+
+## Amendment (OI-32, 2026-03-12)
+
+The second cost above no longer reads as written. `recreated` still empties the room and still needs its new
+code passed around out loud - that part is unchanged - but it no longer loses where the group had got to: the
+phone that re-hosts seeds the new room from its own progress and announces that cursor before it shows its
+story again (ADR-0017's amendment), and a member that joins a room that has already started is put on that
+step by the `room_state` the relay hands it. Group play does read a save now, in exactly one place: the host's
+recovery. Everything else in this decision - the schedule, the room asked for by code, only the phone that
+started a room may start it again - is untouched.

@@ -22,7 +22,7 @@ maps an entry to a commit; `git show <commit>` shows the diff.
 | *Give every save a shape version, and refuse what this build cannot read* | OI-17 | A save this build cannot read is never overwritten automatically; only a named button discards it |
 | *Write the log whether or not anyone is left to ask* | OI-20 (part) | A rolling `run-<n>.log`, flushed on a timer and on every error; the interval stays the open risk |
 | *A mounted story pack is provisional, and the app stops offering what it cannot back* | OI-28 | Refuse a mount with no pack file behind it; validate-before-mount deferred to OI-27's fixture |
-| pending | OI-32 | A host that recreates its room resumes from its own save |
+| *A re-hosted room resumes where its phone left it* | OI-32 | A recreated room is seeded from the host's own progress, and `restore_state().ok` means "this state fits this story", not "this gate is satisfied" |
 | pending | OI-03 | A rationale screen is shown before the OS permission prompt, with a settings re-ask |
 | pending | OI-25 | Pipeline configuration added; remote repository left open |
 
@@ -197,4 +197,124 @@ the download path the next items depend on.
 is still exercised only by the download smoke's 404 half. And `res://` still shows a mounted folder until the
 app restarts - this closes what the app *offers*, not what the engine has loaded.
 
+
+
+## Commit: *A re-hosted room resumes where its phone left it* (OI-32)
+
+**Why this one now.** OI-17 was closed first precisely because this one was coming: a host that resumes a room
+from a save has to be able to say "this save is not readable" instead of announcing a step it cannot back. The
+issue list said so in its own text, and ADR-0017 named this fix as its option C and refused to assume it.
+
+**What it does.**
+
+- `Session._resume_recreated_room()` runs on the `room_renewed` kind `recreated` and seeds the new room from
+  this phone's own progress, in this order: the runtime it is still standing on; otherwise the save it wrote for
+  that story, read through `SaveStore.read_save()`; otherwise nothing, and the room keeps its lobby and its
+  Start button.
+- The recovered cursor goes into `client.announce_started(state, progress)` **before** `story_started` is
+  emitted, so the step arrives under ADR-0015's rule that the host's cursor is the room's truth. The room is
+  told it has already started, which is what `tools/net_probe.gd` asserts on a real socket.
+- `Session._sync_member_with_room()` now also runs from `_on_room_ready`, not only on a rejoin. A phone that
+  joins a room that has already started is put on the group's step instead of waiting in a lobby for a cursor
+  nobody will publish until somebody presses something. `announce_started()` had promised this in its own doc
+  comment; the code did not do it.
+- Two new team-feed rows (en + da): `NET_ROOM_RESUMED`, which names the live room code because it is the line a
+  screen is left showing after "this phone started a new room: %s", and `NET_ROOM_RESUME_FAILED`.
+- `StoryRuntime.restore_state()` answers a narrower question than it used to. `ok` now means "this state fits
+  this story"; a step whose gate is not satisfied is a successful landing with `gate_ok: false` and
+  `gate_reason`, because `enter()` already emitted `gate_blocked` and the play screen shows the clue and its
+  authored fallback. A refusal is still a refusal: a state for another story, or a step this story does not have.
+- `tools/net_probe.gd` grew the parts that make the claim provable between two processes: the survivor starts
+  the story and walks to a step that is not the first one (`confirm_presence()` where a gate blocks it, the way
+  a group would), writes that step to `user://net_probe_step.txt`, re-hosts after the relay is killed, and
+  asserts its own resumed step, the room's `started` flag and the room's cursor. The joiner reads the step file
+  and fails if it lands anywhere else. `tools/net_smoke.sh` scenario 3 now runs the survivor with
+  `-- --drop-runtime` and cleans up both files.
+
+
+
+**Choices made, and what was not done.**
+
+1. **Runtime first, save second.** Alternative: always read the save, one source for both cases. Rejected
+   because the runtime is the copy this phone is actually standing in, and a save written earlier in the same
+   story would move a group *backwards*. The save is used exactly when there is no runtime - which is what a
+   phone that restarted looks like, and is the case the net probe now forces. Review: the ordering is one `elif`.
+2. **`restore_state()` was fixed rather than special-cased in `Session`.** This is the widest-reaching change
+   in the commit. Standing at a clue the group has not opened is a place a player can be, and the old semantics
+   refused it - which meant `resume_saved()` refused a solo player who had saved standing at a gated step, and a
+   resume that ends in refusal is the one shape that puts a save at risk (OI-17). Alternative: keep `ok` as it
+   was and let the group-resume path ignore a blocked gate. Rejected because the trap was never group-specific.
+   Review: if you would rather `restore_state()` kept its old meaning, the callers that read `ok` as "playable"
+   are `resume_saved()` and `_resume_recreated_room()`, and both would need the gate question back.
+3. **A failed announcement is a warning, not a reversal.** Mirrors `start_group_play()`, which has always warned
+   and gone on playing: this phone is back on its step whatever the relay did with the message, and the cursor it
+   publishes on its next press carries it. Alternative: refuse the resume. Rejected because it would throw away
+   a step this phone demonstrably has, over a transport failure.
+4. **A resume failure is a feed line, not a problem screen.** `last_problem` is recorded for the diagnostics a
+   support request copies, and the group is told on the feed. Alternative: route it through `report_problem()`
+   like a story refusal. Rejected for now because the host's next move is not a download or a reload - it is
+   Start, which is a player choosing to start the story again. That is the difference from OI-17's rule, which
+   forbids the app doing it unasked. Review: the weakest of these decisions. A screen that says "this room
+   cannot be resumed" with an explicit *Start again* button is the alternative worth weighing.
+5. **`NET_ROOM_RESUMED` carries the room code.** A screen keeps one feed line, and the resume line arrives after
+   the "new room" line, so a sentence naming only progress would hide the one thing a group has to read out
+   loud. That changed what an existing check could assert:
+   `tests/ui_checks.gd::_check_reconnecting_is_not_a_dead_end()` now clears the save first, so it stays the
+   plain "nothing to resume, the lobby says which code is live" case it was written for. Review: if you would
+   rather both lines survive on screen, that is a `Hud`/`Lobby` feed change rather than a Session one.
+6. **Probes exchange the reached step in a file** (`user://net_probe_step.txt`) instead of the script asserting
+   a hard-coded step id. A probe that asserts `'windows'` tests the fixture; a probe that compares against what
+   the other process actually reached tests the behaviour. It is a new `user://` file, so it is on ADR-0011's
+   table and in `docs/ops/running_locally.md`.
+7. **Scenario 3 proves the save-only shape over real WebSockets; the live-runtime shape is proven in UI checks.**
+   Running scenario 3 twice - once without `--drop-runtime` - would cover both over sockets, at the cost of the
+   longest scenario's runtime. Review: worth adding if the run time is acceptable.
+8. **The two ADRs were amended rather than rewritten.** ADR-0011's "group play does not depend on these files"
+   and ADR-0017's "a relay restart costs a group its step" are both narrower than when they were written, and
+   each now carries an *Amendment (OI-32)* section instead of being edited in place, so what was decided then is
+   still readable.
+
+
+
+**Verified.** `tools/run_checks.sh` green: LINT OK, SCHEMA LINT OK (84), `PASS [engine] 332`, `PASS [relay]
+167`, `PASS [ui] 264 checks` (was 243), `PASS [l10n] 8`, no `SCRIPT ERROR` or `Parse Error` in the output.
+`tools/net_smoke.sh` printed `NET SMOKE OK` with scenario 3 reading:
+
+```
+probe[survivor] story started at step 'brief'
+probe[survivor] the story is at step 'windows' with 1 players
+probe[survivor] leaving play, so only the save on disk is left to resume from
+probe[survivor] room renewed: {"code":"7GVWUS","i_am_host":true,"kind":"recreated","old_code":"ZNWNGH",...}
+probe[survivor] room 7GV-WUS resumed on step 'windows' with 2 players after recreated
+probe[joiner] joined room 7GV-WUS as peer 855583152, 2 players, on step 'windows'
+```
+
+- the survivor's runtime was gone before the relay was, so `windows` came back from the save on disk;
+- the room's own `room_state` carried `started` and the cursor at `windows`, which `_check_resumed_room()`
+  asserts rather than infers;
+- the joiner had never been in the room, knew only the code file and the step file, and landed on `windows`
+  through `Session._sync_member_with_room()`.
+
+The new UI case is `tests/ui_checks.gd::_check_a_recreated_room_keeps_its_step()`: the live-runtime shape, the
+save-only shape (with the solved-step count carried, not just the step id), and the nothing-to-resume shape,
+each checked as a screen - which screen the player is on, what the feed says, and that no raw key leaked.
+
+**Still unproven.**
+
+- A phone that the OS killed and the owner restarted is the case this exists for, and it is still only
+  simulated: the survivor *chooses* to leave play. Whether a real device's save is intact after being killed
+  mid-step is OI-21's list, and no device was involved here.
+- Two windows on one laptop share one `user://`, so the probe's save and the app's save are the same file
+  (ADR-0011 already says so). A real second phone has its own save and its own step, and the group's step is
+  only as good as the host's - measured on phones not done.
+- A member that is standing in the room while the host re-hosts gets the new cursor through `room_state`, which
+  the net probe proves over a socket; what it *looks* like on that phone - a story that moves under it - has
+  only been seen in headless screens.
+- The same save now serves a solo resume and a group's room resume for one story. If a player starts a solo run
+  of a story whose group room died, the group's step is what it resumes from. Written into ADR-0011's amendment
+  as a cost rather than discovered later, but not measured.
+- `NET_ROOM_RESUME_FAILED` offers nothing to press. The host's moves are Start (a deliberate restart, which does
+  write a fresh save) or leaving the room. Whether that deserves its own screen is choice 4 above.
+- The `recreated` room is still a new room with a new code: a group that cannot read out a code still cannot
+  find each other. Unchanged by this commit, and the reason OI-10 and OI-08 are still open.
 

@@ -591,6 +591,12 @@ func _on_room_ready(snapshot: RoomSnapshot) -> void:
 	team_event.emit(tr("TEAM_ROOM_SIZE") % [
 		RoomCode.for_display(snapshot.code), snapshot.member_count()
 	])
+	# A phone that walks into a room the host already started has only the `room_state` the relay handed it
+	# to go on - no `game_started` is coming for a story that began before it arrived. This is where it gets
+	# put on the step the group is on (ADR-0015). A phone already standing on this story is left where it
+	# stands: its own progress is what the host's cursor converges on, not what a repaint overwrites.
+	if snapshot != null and not snapshot.i_am_host() and runtime == null:
+		_sync_member_with_room(snapshot)
 
 
 func _on_story_event(type: String, payload: Dictionary) -> void:
@@ -658,10 +664,76 @@ func _on_room_renewed(info: Dictionary) -> void:
 				RoomCode.for_display(String(info.get("old_code", ""))),
 				RoomCode.for_display(String(info.get("code", ""))),
 			])
+			_resume_recreated_room()
+
+
 		"gone":
 			# A member may not restart a room it did not start (ADR-0016), so this one has to be told who
 			# to ask. `App` turns this kind into a problem screen that can act on it (OI-31).
 			team_event.emit(tr("NET_ROOM_GONE") % RoomCode.for_display(String(info.get("code", ""))))
+
+
+## A room this phone had to start again is a new room, and a new room has no cursor - so the group would be
+## back at step one even though this phone is not (ADR-0017, OI-32). What it is seeded from is this phone's
+## own progress: the runtime it is still standing on, or the save it wrote on the way there. Both are read
+## before `announce_started()`, because announcing is what makes the host's cursor the room's truth
+## (ADR-0015) - and a save this build cannot read is a refusal, not a licence to start the group over
+## quietly (OI-17).
+func _resume_recreated_room() -> void:
+	if client.snapshot == null or not is_host():
+		return
+	var story_id := client.snapshot.story_id
+	if story_id.is_empty():
+		return
+	var state: Dictionary = {}
+	var progress: Dictionary = {}
+	if runtime != null and story != null and story.id == story_id and not runtime.finished:
+		state = runtime.state_dict()
+		progress = runtime.progress()
+	elif SaveStore.has_save(story_id):
+		var saved := SaveStore.read_save(story_id)
+		if not bool(saved["ok"]):
+			last_problem = String(saved["reason"])
+			Log.warn("A re-hosted room could not be resumed: %s" % last_problem, "Session")
+			team_event.emit(tr("NET_ROOM_RESUME_FAILED") % last_problem)
+			return
+		var loaded := load_story(story_id)
+		if not bool(loaded["ok"]):
+			_report_group_refusal(story_id, String(loaded["reason"]))
+			return
+		runtime = StoryRuntime.new(story)
+		_wire_runtime_signals()
+		var restored: Dictionary = runtime.restore_state(saved["state"] as Dictionary)
+		if not bool(restored.get("ok", false)):
+			runtime = null
+			last_problem = String(restored.get("reason", "the saved state does not fit the story"))
+			Log.warn("A re-hosted room could not be resumed: %s" % last_problem, "Session")
+			team_event.emit(tr("NET_ROOM_RESUME_FAILED") % last_problem)
+			return
+		state = runtime.state_dict()
+		progress = runtime.progress()
+	else:
+		# Nothing to resume: this room had not started yet, so the ordinary lobby and Start remain the
+		# way play begins, and nothing here pretends a step was recovered.
+		return
+
+	var error := client.announce_started(state, progress)
+	if error != OK:
+		# Same treatment as `start_group_play()`: this phone is back on its step whatever the relay did
+		# with the announcement, and the cursor this phone publishes on its next press carries it.
+		Log.warn("Could not announce the resumed room (%s)" % error_string(error), "Session")
+	story_started.emit(story, play_mode)
+	# The live code is in this sentence because it is the line a screen is left showing: the feed keeps one
+	# line on a screen, and this one arrives after "this phone started a new room: %s". A group that has to
+	# read a code out loud gets it from the sentence it is looking at (ADR-0016, OI-32).
+	team_event.emit(tr("NET_ROOM_RESUMED") % [
+		RoomCode.for_display(client.snapshot.code),
+		int(progress.get("solved_count", 0)),
+		int(progress.get("step_count", 0)),
+	])
+	Log.info("Session: re-hosted room %s on step '%s' from this phone's own progress" % [
+		client.snapshot.code, runtime.current_step_id
+	], "Session")
 
 
 ## A member that walks back into a room has to be told where the group got to while it was away. The

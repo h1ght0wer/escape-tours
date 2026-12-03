@@ -13,7 +13,10 @@
 #   3. survivor + joiner  - the relay is killed under a connected host and restarted on the same port.
 #                           The host must notice, keep dialling, ask for the room code it remembers, accept
 #                           that the room is gone, and host the same story again in a room a second phone
-#                           can join (OI-07, ADR-0017).
+#                           can join (OI-07, ADR-0017) - **on the step it had reached**, not at the first
+#                           one (OI-32). It runs with `-- --drop-runtime`, so what rebuilds the room is the
+#                           save on disk rather than a live runtime, and the joiner must land on the same
+#                           step.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -30,8 +33,10 @@ mkdir -p "$XDG_DATA_HOME"
 # user:// for this project on Linux; probes write the join code here for each other.
 USER_DIR="${XDG_DATA_HOME}/godot/app_userdata/escape-tours"
 CODE_FILE="${USER_DIR}/net_probe_code.txt"
+# The step the survivor had reached, which the joiner compares its own landing against (OI-32).
+STEP_FILE="${USER_DIR}/net_probe_step.txt"
 
-rm -f "$CODE_FILE"
+rm -f "$CODE_FILE" "$STEP_FILE"
 
 echo "== import =="
 "$GODOT" --headless --path . --import > "$TMP/import.log" 2>&1 || true
@@ -83,7 +88,7 @@ stop_relay
 
 echo
 echo "== scenario 2: a phone drops out of a room that is still playing =="
-rm -f "$CODE_FILE"
+rm -f "$CODE_FILE" "$STEP_FILE"
 start_relay || exit 1
 
 timeout 60 "$GODOT" --headless --path . res://tools/net_probe.tscn -- --role host --server "$URL" > "$TMP/blip_host.log" 2>&1 &
@@ -101,10 +106,13 @@ stop_relay
 
 echo
 echo "== scenario 3: the relay dies under a host that is still playing =="
-rm -f "$CODE_FILE"
+rm -f "$CODE_FILE" "$STEP_FILE"
 start_relay || exit 1
 
-timeout 90 "$GODOT" --headless --path . res://tools/net_probe.tscn -- --role survivor --server "$URL" > "$TMP/survivor.log" 2>&1 &
+# `-- --drop-runtime` is the harder shape: the survivor walks into the story, then leaves play, so the only
+# thing left to rebuild the room from is the save it wrote on the way there (OI-32). The live-runtime shape
+# is proven in `tests/ui_checks.gd::_check_a_recreated_room_keeps_its_step()`.
+timeout 90 "$GODOT" --headless --path . res://tools/net_probe.tscn -- --role survivor --server "$URL" --drop-runtime > "$TMP/survivor.log" 2>&1 &
 SURVIVOR_PID=$!
 
 # Pull the relay out from under the survivor only once it has a room to lose, which is when its code

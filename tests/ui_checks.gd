@@ -43,6 +43,7 @@ func _ready() -> void:
 	_check_debug_panel()
 	_check_puzzle_views()
 	await _check_an_unreadable_save_says_so()
+	await _check_a_recreated_room_keeps_its_step()
 
 	Router.clear()
 	if checks.report() == 0:
@@ -478,6 +479,10 @@ func _check_reconnecting_is_not_a_dead_end() -> void:
 
 	Session.leave_play()
 	App.enter_menu()
+	# Nothing on disk for a re-hosted room to resume from, so this stays the plain restart case: the lobby
+	# says which code died and which is live, and `Session._resume_recreated_room()` has nothing to add.
+	# Where there is something to resume from is `_check_a_recreated_room_keeps_its_step()` (OI-32).
+	SaveStore.clear_save(STORY_ID)
 
 	var snapshot := RoomSnapshot.new()
 	snapshot.code = "ABCDE2"
@@ -995,4 +1000,134 @@ func _check_an_unreadable_save_says_so() -> void:
 
 	Session.leave_play()
 	SaveStore.clear_save(STORY_ID)
+
+
+## OI-32: a room that had to be started again is a new room, and a new room has no cursor - so a group whose
+## relay restarted would be back at the first step of its story if nothing seeded it. The phone that re-hosts
+## it seeds the room from its own progress: from the runtime it is standing on, or from the save on disk when
+## nothing is standing anywhere. Reached through the client's own `room_renewed` signal, which is what a real
+## relay produces; the same shape over real WebSockets - including a second phone walking into the re-hosted
+## room and landing on that step - is `tools/net_smoke.sh` scenario 3.
+func _check_a_recreated_room_keeps_its_step() -> void:
+	if Session.client == null:
+		checks.check("the recreated-room check needs the Session room client", false)
+		return
+
+	Session.leave_play()
+	SaveStore.clear_save(STORY_ID)
+	var opened := Session.start_solo(STORY_ID)
+	if not bool(opened["ok"]):
+		checks.check("the recreated-room check could open a story", false, String(opened["reason"]))
+		return
+	# Only the phone that started a room may start it again (ADR-0016), so this check has to be the host.
+	Session.play_mode = "host"
+
+	var first_step := String(Session.current_step().id)
+	# The way a group gets there: past the first step, and past a step this simulated phone cannot measure by
+	# confirming out loud - which is what the authored fallback is for.
+	Session.advance_narrative()
+	Session.confirm_presence()
+	Session.advance_narrative()
+	var reached := String(Session.current_step().id)
+	checks.check("the relay goes while this phone is mid-story", reached != first_step, "%s -> %s" % [first_step, reached])
+	var progress: Dictionary = Session.runtime.progress()
+	var solved := int(progress.get("solved_count", 0))
+	var total := int(progress.get("step_count", 0))
+	checks.check("...with steps behind it that would be lost", solved > 0, "%d of %d" % [solved, total])
+
+	# 1. The runtime survived the lost connection: a phone that kept running while the relay went away.
+	var resumed_line := tr("NET_ROOM_RESUMED") % [RoomCode.for_display("ZZZ333"), solved, total]
+	_put_this_phone_back_in_a_new_room()
+	var since := _team_lines.size()
+	Session.client.room_renewed.emit(_renewed_as_recreated())
+	await get_tree().process_frame
+	var play := _expect_screen("a re-hosted room goes back to its story", "PlayScreen")
+	var standing := Session.current_step()
+	checks.check_eq("...standing on the step it had reached, not on its first one",
+		standing.id if standing != null else "<no step>", reached)
+	var announced := _join_team_lines(since)
+	checks.check("...and the group is told how far it got", announced.contains(resumed_line), announced)
+	checks.check("...naming the new code it has to read out",
+		announced.contains(RoomCode.for_display("ZZZ333")), announced)
+	checks.check("...as a sentence rather than a key", not announced.contains("NET_ROOM_RESUMED"), announced)
+	if play != null:
+		var objective := String(play.get("objective_label").text)
+		var opening_text := Session.text(String(Session.story.step(first_step).text_id))
+		checks.check("...and the play screen is not showing the opening step any more",
+			not opening_text.is_empty() and not objective.contains(opening_text),
+			"%s | %s" % [objective, opening_text])
+
+	# 2. The harder shape: this phone let go of its runtime on the way out, so the only thing left to resume
+	#    a room from is the save it wrote. This is the case a phone that restarted has.
+	Session.leave_play()
+	checks.check("leaving play left the progress on disk", SaveStore.has_save(STORY_ID), str(Session.runtime))
+	checks.check("...and nothing is playing any more", Session.runtime == null, str(Session.runtime))
+	App.enter_menu()
+	_put_this_phone_back_in_a_new_room()
+	since = _team_lines.size()
+	Session.client.room_renewed.emit(_renewed_as_recreated())
+	await get_tree().process_frame
+	_expect_screen("a room re-hosted with no runtime resumes from the save", "PlayScreen")
+	standing = Session.current_step()
+	checks.check_eq("the saved step is the step the room resumes on",
+		standing.id if standing != null else "<no step>", reached)
+	checks.check_eq("...carrying the steps that were solved",
+		Session.runtime.solved_steps.size() if Session.runtime != null else -1, solved)
+	checks.check("...and telling the group what it told the player the first time",
+		_join_team_lines(since).contains(resumed_line), _join_team_lines(since))
+
+	# 3. Nothing to resume: a room that had not started yet gets its lobby back, not a story it never had and
+	#    not a line claiming progress this phone does not have.
+	Session.leave_play()
+	SaveStore.clear_save(STORY_ID)
+	App.enter_menu()
+	_put_this_phone_back_in_a_new_room()
+	since = _team_lines.size()
+	Session.client.room_renewed.emit(_renewed_as_recreated())
+	await get_tree().process_frame
+	checks.check("a room with no progress to resume is not given a story", Session.runtime == null, str(Session.runtime))
+	checks.check("...and is not credited with progress it never made",
+		not _join_team_lines(since).contains(tr("NET_ROOM_RESUMED") % [RoomCode.for_display("ZZZ333"), solved, total])
+			and not _join_team_lines(since).contains("NET_ROOM_RESUME_FAILED"),
+		_join_team_lines(since))
+	checks.check_eq("...so the lobby and Start stay the way into the story", App.state_name(), "MENU")
+
+	Session.client.snapshot = null
+	Session.play_mode = "solo"
+	Session.leave_play()
+	SaveStore.clear_save(STORY_ID)
+	App.enter_menu()
+
+
+## The room a phone gets after restarting one the relay lost: a different code, the same story, this phone as
+## host, and no cursor yet - which is the whole problem OI-32 is about (ADR-0017).
+func _put_this_phone_back_in_a_new_room() -> void:
+	var snapshot := RoomSnapshot.new()
+	snapshot.code = "ZZZ333"
+	snapshot.story_id = STORY_ID
+	snapshot.my_id = 78
+	snapshot.host_peer_id = 78
+	snapshot.upsert_member(78, "Ann")
+	snapshot.upsert_member(79, "Bo")
+	Session.client.snapshot = snapshot
+
+
+## The renewal `SessionClient` emits when the room this phone started is gone and it started it again (OI-07).
+func _renewed_as_recreated() -> Dictionary:
+	return {
+		"kind": "recreated",
+		"old_code": "ABCDE2",
+		"code": "ZZZ333",
+		"story_id": STORY_ID,
+		"i_am_host": true,
+	}
+
+
+## The team feed since a given line, so a check can read only what the case it is testing said.
+func _join_team_lines(since: int) -> String:
+	var joined := ""
+	for index in range(since, _team_lines.size()):
+		joined += String(_team_lines[index]) + "\n"
+	return joined
+
 	App.enter_menu()

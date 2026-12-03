@@ -77,3 +77,22 @@ When a hosted relay exists (OI-10) - or a TLS-and-token relay (OI-08) makes a ro
 members have gone - B becomes a real choice, and ADR-0016's `recreated` should become `restored`. If OI-32
 lands first, the group's step survives on the host's phone instead, and this decision should be re-read
 against that: a room that resumes from a phone's save has a durable part after all.
+
+## Amendment (OI-32, 2026-03-12)
+
+**C was done, so the first cost above no longer holds.** `Session._resume_recreated_room()` runs on the
+`recreated` outcome: the phone that started the room seeds the new room from its own progress - the runtime it
+is still standing on, or the save it wrote for that story - and hands that cursor to `client.announce_started()`
+before it shows its story again. `recreated` is still "restart the room, not the game": a new code, the same
+story, the group told both. What is no longer lost is the step.
+
+The rule that made this fit the decision is ADR-0015's, unchanged: a seeded cursor is announced by the room's
+one cursor writer, so it cannot fight anyone, and a member that walks into the re-hosted room is put on that
+step by the `room_state` the relay hands it (`Session._sync_member_with_room()`, which now also runs for a fresh
+join into a room that has already started). ADR-0017's own terms hold: the relay still writes nothing, the room
+is still a live roster plus the latest cursor, and recovery across the accident is still the room code.
+
+**Re-read this ADR against that**, as its "When to revisit" asked. A room that resumes from a phone's save does
+have a durable part, and it is on the phone rather than on the relay. B (persist the cursor) is still deferred
+behind OI-10, but the argument for it is weaker where a group's host is already carrying the cursor, and the
+argument against it - that a restored room is a room nobody is in - is unchanged.

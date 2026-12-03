@@ -328,6 +328,13 @@ func state_dict() -> Dictionary:
 	}
 
 
+## Restores a saved or relayed state into this runtime. `ok` answers one question - does this state fit
+## this story - and not "is the gate satisfied here": standing at a clue the group has not opened yet is
+## where the player was, and refusing that would turn a resume into a refusal and throw the save away
+## (ADR-0011, OI-17). When the step is reachable but its gate is not satisfied, the result says so with
+## `gate_ok` false and `gate_reason`, and `enter()` has already emitted `gate_blocked` so the play screen
+## shows the gate and its authored fallback. A refusal stays a refusal: a state for another story, or a
+## step this story does not have.
 func restore_state(state: Dictionary) -> Dictionary:
 	if String(state.get("story_id", "")) != story.id:
 		return {"ok": false, "reason": "saved state is for story '%s', not '%s'" % [String(state.get("story_id", "")), story.id]}
@@ -350,7 +357,22 @@ func restore_state(state: Dictionary) -> Dictionary:
 	var step_id := String(state.get("step_id", story.entry_step_id))
 	if finished:
 		return {"ok": true, "finished": true}
-	return enter(step_id)
+	var entered: Dictionary = enter(step_id)
+	if bool(entered.get("ok", false)):
+		return entered
+	if entered.get("step") == null:
+		return entered
+	var gate: Dictionary = entered.get("gate", {}) as Dictionary
+	return {
+		"ok": true,
+		"finished": false,
+		"step": entered["step"],
+		"gate": gate,
+		"gate_ok": false,
+		"gate_reason": String(entered.get("reason", "")),
+		"fallback_applied": fallback_applied.has(step_id),
+		"reason": "",
+	}
 
 
 # --- Internals ----------------------------------------------------------------

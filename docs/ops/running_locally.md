@@ -90,8 +90,10 @@ A room lives exactly as long as its members do (ADR-0017). The relay writes no r
 closes when its last member goes and is reaped after `ROOM_IDLE_TIMEOUT_S` (120 s) of silence. So restarting
 the relay means **"restart the room, not the game"** - the phone that started a room starts the same story
 again under a new code and says that code out loud, while a member is taken to the join screen to type in the
-one it is given (OI-31). Each phone's own
-`user://saves/` survives a restart, but group play does not read it (OI-32).
+one it is given (OI-31). The new room is not a new game: the phone that re-hosts it seeds it from its own
+progress - the story it is still standing in, or the `user://saves/` file it wrote on the way there - and the
+rest of the group joins it on that step (OI-32). A host whose save this build cannot read says so instead of
+announcing a step it cannot back.
 
 
 ## Verification
@@ -137,12 +139,14 @@ create room and a second player joins, the host announces the start, the guest i
 publish a cursor, the guest asks the host to continue, the host's cursor arrives at the guest (ADR-0015);
 then a member drops its own socket inside a room that is still playing and has to be back in the same room
 by the same code, on the step the group reached, and presses the room offer the problem screen offers without
-being moved out of the room (OI-31); then the relay is killed under a playing host and brought back on the same
-port, and the
-host must dial back in, ask for the code it remembers, accept that the room is gone and host the same story
-again for a second phone to join (ADR-0016). Exit code 0 means all three worked. Probes hand the join code
-to each other through `user://net_probe_code.txt`, which the script deletes first - inside the run's own
-temp profile, so your real one is untouched.
+being moved out of the room (OI-31); then the relay is killed under a host that is **mid-story** and brought
+back on the same port, and the host must dial back in, ask for the code it remembers, accept that the room is
+gone, and host the same story again **on the step it had reached** for a second phone to join onto that same
+step (ADR-0016, OI-32). Scenario 3 runs the survivor with `-- --drop-runtime`, so the only thing left to
+resume a room from is the save it wrote - the case a phone that restarted has. Exit code 0 means all three
+worked. Probes hand the join code and the reached step to each other through `user://net_probe_code.txt` and
+`user://net_probe_step.txt`, which the script deletes first - inside the run's own temp profile, so your real
+one is untouched.
 
 ```bash
 tools/download_smoke.sh
@@ -163,7 +167,7 @@ Everything user-generated goes to `user://` because `res://` is read-only in an 
 | Path | Contents |
 | --- | --- |
 | `user://settings.cfg` | Settings screen values. |
-| `user://saves/<story_id>.json` | Per-story save: runtime state + progress summary, written with the shape it is (`schema_version`, currently 1). A save this build cannot read - a newer shape, broken JSON, a field of the wrong kind, a file naming another story - is refused with a reason and never replaced by an automatic write; the app says so on the problem screen instead. Delete this file (or the whole `saves/` folder), or press *Start again and discard the unreadable save* there, to start a story from scratch. |
+| `user://saves/<story_id>.json` | Per-story save: runtime state + progress summary, written with the shape it is (`schema_version`, currently 1). Read by two things: *Resume* in the menu, and the phone that re-hosts a room the relay lost (OI-32). A save this build cannot read - a newer shape, broken JSON, a field of the wrong kind, a file naming another story - is refused with a reason and never replaced by an automatic write; the app says so on the problem screen instead. Delete this file (or the whole `saves/` folder), or press *Start again and discard the unreadable save* there, to start a story from scratch. |
 | `user://logs/latest.log` | The export: written by *Save diagnostics*, by a run that ends on the problem screen, and by a clean quit. |
 | `user://logs/run-<n>.log` | The witness: this run's log, written by itself every 20 s while anything is pending, on any error, on pause and on quit. The last 5 runs keep theirs, older ones are dropped (OI-20). |
 | `user://stories/<story_id>/` | A story installed from a downloaded pack: `story.json`, `manifest.json`, `text/*.json` (ADR-0014). |
@@ -174,6 +178,7 @@ Everything user-generated goes to `user://` because `res://` is read-only in an 
 | `user://dev_config.json` | Optional dev overrides, e.g. `{"server_url": "ws://192.168.1.20:9000"}`. |
 | `user://dev_sensors.json` | The simulated position, accuracy, compass and steps: read at startup, written by the play screen's *Remember this position* (dev runs only). |
 | `user://net_probe_code.txt` | Written by the host probe so the guest probe knows which room to join. |
+| `user://net_probe_step.txt` | Written by the survivor probe so the joiner probe can prove it landed on the step the re-hosted room had already reached (OI-32). |
 
 `user://` on Linux is `~/.local/share/godot/app_userdata/escape-tours/`, on Windows
 `%APPDATA%\Godot\app_userdata\escape-tours`, on Android the app's private storage.

@@ -131,6 +131,9 @@ NET_ROOM_RECREATING,"Room %s is gone. Starting it again with the same story...",
 NET_ROOM_RECREATED,"Room %s is gone. This phone started a new room: %s","Rummet %s er væk. Denne telefon startede et nyt rum: %s"
 NET_ROOM_GONE,"Room %s is gone. Ask whoever started it for a new code.","Rummet %s er væk. Spørg den der startede det, efter en ny kode."
 NET_ROOM_LOST,"Room %s is gone.","Rummet %s er væk."
+NET_ROOM_RESUMED,"Room %s continues where this phone left it: %d of %d steps done","Rummet %s fortsætter, hvor denne telefon slap: %d af %d trin er løst"
+NET_ROOM_RESUME_FAILED,"The room could not be resumed from this phone's saved progress: %s","Rummet kunne ikke fortsætte fra denne telefons gemte fremgang: %s"
+
 PROBLEM_STATUS_ROOM,The room could not be reached,Rummet kunne ikke nås
 PROBLEM_ROOM_RETRY,"Try room %s again","Prøv rummet %s igen"
 PROBLEM_ROOM_RETRY_UNKNOWN,Ask the relay for your room again,Bed serveren om dit rum igen
