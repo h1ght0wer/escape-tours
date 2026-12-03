@@ -25,6 +25,7 @@ func _ready() -> void:
 	_check_app_versions()
 	_check_group_facts()
 	_check_debug_sensor_inputs()
+	await _check_run_logs()
 
 	if checks.report() == 0:
 		get_tree().quit(0)
@@ -851,4 +852,57 @@ func _write_raw_save(story_id: String, text: String) -> void:
 		return
 	file.store_string(text)
 	file.close()
+
+
+## OI-20: the log writes itself. A crash is precisely the run that cannot ask for a log, so `Log` keeps a
+## rolling `user://logs/run-<n>.log` that it rewrites on a timer and on any error, and keeps the last few
+## runs so the one before a crash is still readable.
+func _check_run_logs() -> void:
+	checks.check("this run opened its own log file", not Log.run_log_path().is_empty(), Log.run_log_path())
+	checks.check("...and the file is there without anyone asking for it", FileAccess.file_exists(Log.run_log_path()))
+	var opened := FileAccess.get_file_as_string(Log.run_log_path())
+	checks.check("...and it says which run it is", opened.contains("# run "), opened.substr(0, 48))
+
+	Log.warn("a warning the run log has to hold", "checks")
+	checks.check("flush_to_run_log writes what the ring buffer holds", Log.flush_to_run_log())
+	var written := FileAccess.get_file_as_string(Log.run_log_path())
+	checks.check("...including the line logged a moment ago",
+		written.contains("a warning the run log has to hold"), written.substr(0, 80))
+
+	Log.error("an error that flushed itself", "checks")
+	checks.check("an error reaches the run log without anyone asking",
+		FileAccess.get_file_as_string(Log.run_log_path()).contains("an error that flushed itself"),
+		Log.run_log_path())
+
+	# The timer half is what a crash is measured against, so it has to be proven rather than assumed. The
+	# interval is shortened here instead of every CI run waiting out FLUSH_SECONDS.
+	Log.set_flush_interval(0.05)
+	Log.info("a line the periodic flush has to write on its own", "checks")
+	await get_tree().create_timer(0.4).timeout
+	checks.check("the periodic flush writes without being asked",
+		FileAccess.get_file_as_string(Log.run_log_path()).contains("a line the periodic flush has to write"),
+		"interval %f s" % Log.flush_seconds)
+	Log.set_flush_interval(Log.FLUSH_SECONDS)
+
+	# Rolling: the last few runs survive, nothing older is left behind, and a new run never reuses a number.
+	for _run in range(Log.MAX_RUN_LOGS + 2):
+		Log.begin_run()
+	var files := Log.run_log_files()
+	checks.check("only the last few runs keep a log", files.size() <= Log.MAX_RUN_LOGS, str(files))
+	checks.check("...and the newest is the one being written now",
+		not files.is_empty() and files[files.size() - 1] == Log.run_log_path(), str(files))
+	var current_number := int(Log.run_log_path().get_file().trim_prefix(Log.RUN_LOG_PREFIX).get_basename())
+	var next_path := Log.begin_run()
+	var next_number := int(next_path.get_file().trim_prefix(Log.RUN_LOG_PREFIX).get_basename())
+	checks.check("...and a new run takes the number after the newest one",
+		next_number == current_number + 1, "%d then %d" % [current_number, next_number])
+
+	checks.check("the diagnostics export still writes latest.log when asked",
+		Log.save_to_file() and FileAccess.file_exists(Log.LOG_FILE), Log.LOG_FILE)
+
+	# No scratch left behind for a developer who runs this suite directly rather than through
+	# `tools/run_checks.sh`, which gets a profile of its own and throws it away.
+	for path: String in Log.run_log_files():
+		DirAccess.remove_absolute(path)
+	checks.check("and the check leaves no run logs behind", Log.run_log_files().is_empty(), str(files))
 

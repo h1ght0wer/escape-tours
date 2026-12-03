@@ -164,7 +164,8 @@ Everything user-generated goes to `user://` because `res://` is read-only in an 
 | --- | --- |
 | `user://settings.cfg` | Settings screen values. |
 | `user://saves/<story_id>.json` | Per-story save: runtime state + progress summary, written with the shape it is (`schema_version`, currently 1). A save this build cannot read - a newer shape, broken JSON, a field of the wrong kind, a file naming another story - is refused with a reason and never replaced by an automatic write; the app says so on the problem screen instead. Delete this file (or the whole `saves/` folder), or press *Start again and discard the unreadable save* there, to start a story from scratch. |
-| `user://logs/latest.log` | Written by *Save diagnostics* or whenever a run ends in a problem. |
+| `user://logs/latest.log` | The export: written by *Save diagnostics*, by a run that ends on the problem screen, and by a clean quit. |
+| `user://logs/run-<n>.log` | The witness: this run's log, written by itself every 20 s while anything is pending, on any error, on pause and on quit. The last 5 runs keep theirs, older ones are dropped (OI-20). |
 | `user://stories/<story_id>/` | A story installed from a downloaded pack: `story.json`, `manifest.json`, `text/*.json` (ADR-0014). |
 | `user://stories/index.json` | The local story index: id, published checksum, version, source url, install time. |
 | `user://stories/packs/<story_id>.pck` | A verified `.pck` kept after install, so a story bought from a hosted catalog still loads next launch. |

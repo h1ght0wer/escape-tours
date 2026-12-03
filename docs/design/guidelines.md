@@ -215,7 +215,10 @@ that says why - a guideline is not a law, it is the default someone else has to 
 - A function that can fail returns `{ok, reason}` - no nulls a caller has to guess about, and never a
   silent pass. An unsupported `verify` method is a failure with a reason, not a free solve.
 - Log through `Log` with a source tag (`Log.warn(text, "Router")`). What a player can be told goes on
-  the screen; what a developer needs goes in the ring buffer and `user://logs/latest.log`.
+  the screen; what a developer needs goes in the ring buffer, in `user://logs/latest.log` when somebody
+  asks for it, and in `user://logs/run-<n>.log` whether or not anyone does - the run that crashes is the
+  run that cannot ask (OI-20). An error is written to that file on the spot; anything else waits at most
+  `FLUSH_SECONDS`.
 - A screen load failure, a story that will not validate and a lost relay connection all end on the
   problem screen with the reason in it, because on a phone the problem screen is the only witness.
 - A story the app refuses to load carries `refused: true` and a sentence in its `{ok, reason}` result;

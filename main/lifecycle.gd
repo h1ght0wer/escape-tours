@@ -18,11 +18,15 @@ func _notification(what: int) -> void:
 			_quit("window closed")
 		NOTIFICATION_APPLICATION_PAUSED:
 			Session.save_progress()
+			# A phone that is swiped away is the closest thing to a crash this app gets on purpose, so the
+			# run log is written here rather than left to the periodic flush (OI-20).
+			Log.flush_to_run_log()
 			Log.info("App paused; progress saved", "Lifecycle")
 		NOTIFICATION_APPLICATION_RESUMED:
 			Log.info("App resumed", "Lifecycle")
 		NOTIFICATION_APPLICATION_FOCUS_OUT:
 			Session.save_progress()
+			Log.flush_to_run_log()
 		NOTIFICATION_PREDELETE:
 			Session.save_progress()
 
@@ -30,6 +34,7 @@ func _notification(what: int) -> void:
 func _quit(reason: String) -> void:
 	Session.save_progress()
 	Router.finish_fading()
+	Log.flush_to_run_log()
 	Log.save_to_file()
 	Log.info("Quitting (%s)" % reason, "Lifecycle")
 	get_tree().quit()

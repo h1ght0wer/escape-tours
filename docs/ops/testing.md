@@ -22,7 +22,7 @@ SCHEMA LINT OK (84 checks)                content/schema/*.schema.json still say
                                           StoryValidator, StoryConditions, AnswerChecker,
                                           PuzzleRegistry, Catalog, LocalStoryStore and AppVersion do,
                                           and the fixtures prove both
-PASS  [engine] 304 checks                 geo math and its inverse, targets, every answer
+PASS  [engine] 316 checks                 geo math and its inverse, targets, every answer
                                           method, story loading in en+da, a full playthrough,
                                           a blocked gate plus its fallback, save/resume, the
                                           save shape - migration, refusal of a newer or broken
@@ -31,7 +31,8 @@ PASS  [engine] 304 checks                 geo math and its inverse, targets, eve
                                           debug sensor inputs a PC run is played with,
                                           checksums, story ids, unsafe paths, installs and
                                           refusals, app versions and what each refusal offers
-                                          instead, group facts applied to a runtime
+                                          instead, group facts applied to a runtime, and the
+                                          rolling run log a crash still leaves behind
 PASS  [relay] 167 checks                  room lifecycle, host handover, late joiners,
                                           rate limits, answers never relayed, cursor ownership
                                           (a member cannot move the group), the group-protocol
@@ -339,7 +340,10 @@ has no entry.
 
 - Menu -> *Developer tools -> Debug report* shows the log ring buffer (`Log.dump()`).
 - A run that ends on the problem screen offers *Save diagnostics* -> `user://logs/latest.log`.
-- On a device with no console, that file is the only witness - ask for it.
+- `user://logs/run-<n>.log` is written without anyone asking: every 20 s while the buffer holds something
+  new, on any error, on pause, on focus-out and on quit, with the last 5 runs kept. After a crash this is
+  the file to ask for - the run that crashed is the run that could not ask for anything (OI-20).
+- On a device with no console, those files are the only witness - ask for them.
 - `-- --quiet` reduces noise when you are reading a long run's output.
 
 ## 8. What cannot be tested yet

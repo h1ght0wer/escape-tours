@@ -144,14 +144,22 @@ story lint. They are unreachable from the UI but reachable from the pack.
 *Close it:* export presets (OI-01) that exclude `tests/`, `tools/` and `docs/`, plus a check that a
 release pack contains no `res://tests/`.
 
-### OI-20 - a crash leaves no witness
+### OI-20 - a crash still loses the last flush interval
 
-`Log` writes `user://logs/latest.log` on a clean quit, on the problem screen and via *Save diagnostics*.
-A hard crash, or a Godot-level error before any of those, leaves nothing behind - and that is exactly the
-file a remote tester can send.
+`Log` now writes `user://logs/run-<n>.log` for the last `MAX_RUN_LOGS` (5) runs without being asked: on any
+`Log.error()`, on pause and focus-out, on quit, and every `FLUSH_SECONDS` (20 s) while the ring buffer holds
+something new. `user://logs/latest.log` stays the export a player sends, and *Save diagnostics* still writes
+it.
 
-*Close it:* flush the ring buffer periodically and on unhandled script errors, and keep a rolling
-`user://logs/run-<n>.log` so the last session is recoverable.
+What remains open is the trigger, not the file. This engine build gives GDScript no hook for an unhandled
+script error (checked, not assumed - ADR-0013), so a hard crash is covered only by what was flushed in the
+last `FLUSH_SECONDS`, and a crash that follows a warning rather than an error can lose the line that explains
+it. Shortening the interval is a trade against writing a file on a phone, which is a number to measure rather
+than to guess (the rule OI-26 closed with).
+
+*Close it:* decide what a crash on a phone may cost, prove it by killing a device build mid-story - OI-21's
+matrix is the place - and reading back the run log the crash left. If the answer is "less than 20 s of lines",
+the interval changes with the measurement, and this entry records the measurement.
 
 ### OI-21 - lifecycle behaviour is untested where it matters
 
@@ -218,6 +226,16 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
 (ADR-0010, ADR-0013), and a remote the repository is pushed to so that pipeline has somewhere to run.
 
 ## Closed recently, so the history is not lost
+
+- A run leaves a witness whether or not anyone asked for one (the file half of OI-20): `Log.begin_run()` opens
+  `user://logs/run-<n>.log` at boot and keeps the last `MAX_RUN_LOGS` (5) of them, dropping older ones;
+  `flush_to_run_log()` runs every `FLUSH_SECONDS` (20 s) while the ring buffer holds something new, again on
+  any `Log.error()`, and again on pause, focus-out and quit. `user://logs/latest.log` keeps its old job - the
+  export a player sends - so the two files answer two questions. `tests/engine_checks.gd::_check_run_logs()`
+  proves a line reaches the file without being asked for, that an error flushes itself, that the timer flushes
+  on its own (with the interval shortened for the check rather than waited out), that only the last few runs
+  survive, and that a new run never reuses a number. The trigger half - Godot offers no hook for an unhandled
+  script error - stays open in OI-20.
 
 - A save names the shape it is written in, and a shape this build cannot read is refused rather than
   overwritten (was OI-17): `SaveStore.SCHEMA_VERSION` is what a save declares, `migrate()` walks an older file

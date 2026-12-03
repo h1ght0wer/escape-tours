@@ -69,7 +69,7 @@ with two windows or a phone on the LAN, simulated sensors, and localisation.
 | `engine/story/` | Story JSON -> `Story`/`StoryStep`, validation, loading, gates, answer checking, runtime. |
 | `engine/puzzles/` | Puzzle implementations (`count_entry`, `text_entry`) registered in `engine/story/registry.gd`. |
 | `engine/progression/` | Local saves in `user://` (progress is per story). |
-| `engine/diagnostics/` | Ring-buffer log with `user://logs/latest.log` export. |
+| `engine/diagnostics/` | Ring-buffer log: `user://logs/latest.log` when asked, `user://logs/run-<n>.log` whether asked or not. |
 | `story_store/` | Installed stories, install/verify/download, catalog API client. |
 | `net/shared/` | Wire format (`NetMsg`), join codes, room snapshot - shared by client and relay. |
 | `net/client/` | Transport (`Net` autoload) and the room-facing `SessionClient`. |
