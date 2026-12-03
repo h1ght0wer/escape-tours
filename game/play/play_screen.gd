@@ -22,6 +22,10 @@ var continue_button: Button
 var hint_button: Button
 var hint_label: Label
 var team_feed_label: Label
+## Built only in a dev build: the panel that stands the simulated phone at a clue so location
+## gameplay can be played on a PC. A player never sees it, and it is not a screen - opening it must
+## not move a group off the step it is on.
+var debug_panel: SensorDebugPanel
 
 var _feed_lines: PackedStringArray = []
 
@@ -46,6 +50,14 @@ func build() -> void:
 	add_control(clue_label)
 
 	_build_gate_panel()
+
+	# Dev builds only: the panel that stands the simulated phone somewhere else, which is how a
+	# location gate is played by hand on a laptop. It sits inside the play screen rather than being
+	# a screen of its own, so opening it never takes a group off its step.
+	if DevConfig.is_enabled():
+		debug_panel = SensorDebugPanel.new()
+		debug_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_control(debug_panel)
 
 	puzzle_host = PuzzleHost.new()
 	puzzle_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -136,6 +148,10 @@ func _refresh_from_session() -> void:
 	hud.apply_team(Session.room_names(), Session.room_code())
 	var location := Sensors.location()
 	hud.apply_location(_location_text(location), bool(location.get("ok", false)))
+	if debug_panel != null:
+		debug_panel.set_story(Session.runtime.story)
+		debug_panel.apply_step(Session.current_step())
+		debug_panel.refresh()
 
 	# The runtime announced this step before the screen existed - auto-play, a room the host
 	# started, a resumed save - so paint the step we landed on instead of waiting for the next
@@ -152,6 +168,10 @@ func _on_step_changed(step: StoryStep, info: Dictionary) -> void:
 	puzzle_host.clear_input()
 	hint_label.visible = false
 	set_feedback("")
+	if debug_panel != null:
+		debug_panel.set_story(Session.runtime.story if Session.runtime != null else null)
+		debug_panel.apply_step(step)
+		debug_panel.refresh()
 
 	var gate: Dictionary = info.get("gate", {})
 	var fallback_used := bool(info.get("fallback_applied", false))
@@ -203,6 +223,8 @@ func _on_story_refused(story_id: String, reason: String) -> void:
 
 func _on_location_updated(info: Dictionary) -> void:
 	hud.apply_location(_location_text(info), bool(info.get("ok", false)))
+	if debug_panel != null:
+		debug_panel.refresh()
 	if Session.runtime == null:
 		return
 	# Standing at the clue should unlock it without the player pressing anything.
@@ -222,7 +244,15 @@ func _on_answer(answer: Variant) -> void:
 
 
 func _on_continue_pressed() -> void:
-	Session.advance_narrative()
+	var moved := Session.advance_narrative()
+	if bool(moved.get("ok", false)):
+		return
+	# A blocked gate still moved the group onto the step it is standing on, and no `step_entered` is
+	# coming for it. Painting the step we landed on is what says what the step asks for, rather than
+	# leaving the screen on the previous objective with no explanation (guidelines §5).
+	var info: Dictionary = Session.current_step_info()
+	if not info.is_empty():
+		_on_step_changed(info["step"] as StoryStep, info)
 
 
 func _on_check_location_pressed() -> void:

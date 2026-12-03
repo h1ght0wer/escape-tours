@@ -23,8 +23,39 @@ godot --headless --path . --quit-after 900 -- --auto-play harbour_windows --auto
 | `--server ws://host:port` | Relay to use. Also `ESCAPE_TOURS_SERVER=...` or `user://dev_config.json`. |
 | `--name <name>` | Name announced in a room. |
 | `--real-sensors` | Refuse simulated sensors. |
+| `--gps lat,lon[,accuracy]` | Stand the simulated phone at a coordinate (degrees, and metres of accuracy). Also `ESCAPE_TOURS_GPS=...` or `user://dev_sensors.json`. |
+| `--heading <degrees>` | The simulated compass. Also `ESCAPE_TOURS_HEADING=...`. |
+| `--steps <count>` | The simulated step counter. Also `ESCAPE_TOURS_STEPS=...`. |
+| `--no-gps` | Start with no position at all - the state a step's authored `fallback` exists for. Also `ESCAPE_TOURS_NO_GPS=1`. |
 | `--quiet` | Quieter logging. |
 | `--catalog <url>` | Hosted catalog to offer in the story browser (*Refresh remote list*). `tools/download_smoke.sh` uses it against its own fixture server. Plain `http://` is accepted for a local test and logged, because a phone build refuses cleartext (ADR-0014). |
+
+### Playing location gameplay on a PC
+
+A laptop has no GPS, so the simulated provider (`platform/sensors/providers/mock_provider.gd`) is what a
+location step is played against, and the flags above seed it. The first one that says something wins:
+
+1. command line - `godot --path . -- --gps 55.69065,12.57221,40 --heading 90 --steps 1200`
+2. environment - `ESCAPE_TOURS_GPS`, `ESCAPE_TOURS_HEADING`, `ESCAPE_TOURS_STEPS`, `ESCAPE_TOURS_NO_GPS`
+3. `user://dev_sensors.json` -
+   `{"latitude": 55.6917, "longitude": 12.5683, "accuracy_m": 8.0, "heading": 90.0, "steps": 1200}`
+4. standing next to the first place the loaded story gates on
+
+A mistyped coordinate is refused with a reason in the log rather than guessed, and an accuracy is in
+metres, because `inside_radius()` widens a gate by half of it.
+
+While playing on a PC, the play screen carries a *Sensor debug* panel (`game/play/debug_panel.gd`): it
+reports where the simulated phone stands and what the current step's gate measures, moves it by
+1 m / 10 m / 100 m / 1 km with buttons or the arrow keys, offers *Stand at …* for the places this story
+actually names, sets the compass and the step count, can switch the simulated fix off to exercise a
+step's fallback, and can remember the position into `user://dev_sensors.json` for the next run. It is
+built only when `DevConfig.is_enabled()`, it is a widget inside the play screen rather than a screen, and
+it disables its own controls and says so when the device itself answers GPS - it never invents a reading
+(guidelines §8). The menu's *Teleport to the first clue* is the same aid, taking its target from the story
+rather than from a coordinate written into a screen.
+
+None of this is a phone's GPS. It proves the gate maths and the readouts; OI-02 (a real location provider
+on Android and iOS) stays open until a device answers.
 
 ## The relay
 
@@ -80,15 +111,20 @@ deletes), so a CI run cannot leave a save, a setting or an installed story in yo
    ids and puzzle types.
 3. `tools/schema_lint.tscn` - `content/schema/*.schema.json` still says what the engine's constants
    and validators do, and the bundled story plus the fixtures pass both.
-4. `tests/engine_checks.tscn` - geo math, answer checking, story loading, a full playthrough,
-   a blocked gate plus its fallback, save/resume, join codes, the sensor-gate fallback rule,
-   checksums, story ids, unsafe paths, installs and refusals, app versions and what a refusal offers.
+4. `tests/engine_checks.tscn` - geo math, targets, the inverse of the distance maths a nudge needs,
+   answer checking, story loading, a full playthrough, a blocked gate plus its fallback, save/resume,
+   join codes, the sensor-gate fallback rule, the debug sensor inputs a PC run is played with (coordinate
+   parsing, the environment seeds, nudging by metres, a gate widened by reported accuracy, no fix, the
+   compass, steps, the saved simulated position, and every dev aid refusing when the device answers GPS
+   itself), checksums, story ids, unsafe paths, installs and refusals, app versions and what a refusal
+   offers.
 5. `tests/relay_checks.tscn` - room lifecycle, host handover including a host that stops answering a
    request, late joiners, rate limits, who in the room cannot play the story, and the rule that answers
    never reach the relay.
 6. `tests/ui_checks.tscn` - every script compiles, every screen App can route to builds, navigation
    and the back gesture behave, the Create button works, every puzzle type produces an answer its
-   story accepts, and a refused story ends on a screen that offers what could fix it.
+   story accepts, a refused story ends on a screen that offers what could fix it, and the play screen's
+   debug sensor panel moves the position a gate measures without ever leaving the story.
 7. `tests/l10n_checks.tscn` - the CSV is imported, both locales resolve, and every `tr()` key in
    the code has an `en` and a `da` row.
 
@@ -135,7 +171,7 @@ Everything user-generated goes to `user://` because `res://` is read-only in an 
 | `user://tmp/` | Download scratch only: `remote_catalog.json` and `<story_id>/` or `<story_id>.pck` while a download is in flight. Cleared when a download is refused. |
 | `user://photos/` | Photo evidence from `photo_task`-style steps. |
 | `user://dev_config.json` | Optional dev overrides, e.g. `{"server_url": "ws://192.168.1.20:9000"}`. |
-| `user://dev_sensors.json` | Simulated starting position/heading/steps. |
+| `user://dev_sensors.json` | The simulated position, accuracy, compass and steps: read at startup, written by the play screen's *Remember this position* (dev runs only). |
 | `user://net_probe_code.txt` | Written by the host probe so the guest probe knows which room to join. |
 
 `user://` on Linux is `~/.local/share/godot/app_userdata/escape-tours/`, on Windows

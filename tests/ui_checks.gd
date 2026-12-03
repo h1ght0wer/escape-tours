@@ -40,6 +40,7 @@ func _ready() -> void:
 	_check_group_host_handover()
 	_check_reconnecting_is_not_a_dead_end()
 	_check_a_gave_up_room_offers_a_way_back()
+	_check_debug_panel()
 	_check_puzzle_views()
 
 	Router.clear()
@@ -787,3 +788,142 @@ func _first_puzzle_step(story: Story, kind: String) -> StoryStep:
 			if step != null and step.is_puzzle() and step.puzzle_type == kind:
 				return step
 	return null
+
+
+## OI-02's PC half: the play screen's debug panel is what location gameplay is played with on a laptop.
+## Proven here is the panel as a player-facing widget - that it is built in a dev run, that opening it
+## leaves the group on its step, that its buttons move the position a gate measures, and that it stops
+## pretending when the device is answering GPS itself. The provider and parser behaviour behind it is
+## proven in the engine checks.
+func _check_debug_panel() -> void:
+	if not DevConfig.is_enabled():
+		checks.check("the debug panel check needs developer tools", false, DevConfig.describe())
+		return
+
+	var opened := Session.start_solo(STORY_ID)
+	checks.check("a story is open for the debug panel check", bool(opened["ok"]), String(opened["reason"]))
+	Sensors.dev_set_position(55.70, 12.57, 0.0)
+	App.open_play()
+	var screen := _expect_screen("play screen opens for the debug panel check", "PlayScreen")
+	if screen == null:
+		return
+	var panel := screen.get("debug_panel") as SensorDebugPanel
+	checks.check("the play screen carries a sensor debug panel in a dev build", panel != null, str(screen.get("debug_panel")))
+	if panel == null:
+		return
+	var house_name := TargetRegistry.label("custom_house")
+
+	# The panel is a widget inside the play screen rather than a screen of its own, so opening it must
+	# not move the group out of the step it is standing on (ADR-0005).
+	checks.check("the panel starts closed so the objective stays the focus", not panel.is_expanded(), panel.readout_text())
+	panel.toggle_button.pressed.emit()
+	checks.check("...and opens without leaving the story", App.state_name() == "PLAY", App.state_name())
+	checks.check("...showing where the simulated phone is standing",
+		panel.readout_text().contains(tr("DEBUG_POSITION").split("%")[0]), panel.readout_text())
+	checks.check("...and the coordinates it is standing at", panel.latitude_field.text.contains("55.7"), panel.latitude_field.text)
+
+	# Walk onto the gated step the way a player does, by pressing Continue. The gate refuses it, which
+	# is the situation a tester on a laptop is actually in: the group is standing on a step whose gate
+	# is closed because the simulated phone is nowhere near the place.
+	var continue_button := screen.get("continue_button") as Button
+	checks.check("the play screen offers Continue on a narrative step",
+		continue_button != null and continue_button.visible, str(continue_button))
+	if continue_button != null:
+		continue_button.pressed.emit()
+	checks.check_eq("the group stands on the step gated on a place", Session.current_step().id, "walk_over")
+	var gate_panel := screen.get("gate_panel") as Control
+	var gate_line := String(screen.get("gate_label").text)
+	checks.check("...refused while the simulated phone is 1 km away, and said on screen",
+		gate_panel != null and gate_panel.visible and gate_line.contains(house_name), gate_line)
+	checks.check("...naming the distance the group still has to walk", gate_line.contains("1.0 km"), gate_line)
+	var panel_gate := panel.gate_text()
+	checks.check("the debug panel reports the same gate the player is shown",
+		panel_gate.contains(house_name) and panel_gate.contains("1.0 km"), panel_gate)
+	checks.check("...in words rather than a raw key", not _looks_like_untranslated_key(panel_gate), panel_gate)
+
+	# Nudging is metres, not degrees: 100 m has to move the phone 100 m east and not 11 km north.
+	panel.step_options.selected = 2
+	var before := Sensors.current_location()
+	var moved := panel.nudge(0.0, 100.0)
+	var after := Sensors.current_location()
+	var walked_m := GeoMath.distance_m(
+		float(before["latitude"]), float(before["longitude"]),
+		float(after["latitude"]), float(after["longitude"]))
+	checks.check("nudging 100 m east moves the simulated phone 100 m",
+		moved and absf(walked_m - 100.0) < 2.0, "got %f m" % walked_m)
+	var north_m := float(after["latitude"]) - float(before["latitude"])
+	var east_degrees := float(after["longitude"]) - float(before["longitude"])
+	checks.check("...east rather than 11 km per metre",
+		absf(north_m) < 0.00002 and east_degrees > 0.0 and east_degrees < 0.003,
+		"dlat=%f dlon=%f" % [north_m, east_degrees])
+
+	# The "stand at" buttons come from the loaded story, so a dev aid cannot know one story's places.
+	var offered: PackedStringArray = panel.target_ids_offered()
+	checks.check("the panel offers the places this story names", offered.has("custom_house"), str(offered))
+	var stand_button: Button = null
+	for child: Node in panel.targets_box.get_children():
+		var candidate := child as Button
+		if candidate != null and candidate.text.contains(house_name):
+			stand_button = candidate
+	checks.check("...as a button naming the place", stand_button != null, panel.gate_text())
+	if stand_button != null:
+		stand_button.pressed.emit()
+	checks.check("standing at the place opens the step's gate",
+		bool(Sensors.inside_radius("custom_house", 60.0)["ok"]), Sensors.summary())
+	checks.check("...and the panel says the gate is open rather than a distance to walk",
+		panel.gate_text().contains(tr("DEBUG_AT_TARGET").split(" - ")[1]), panel.gate_text())
+
+	# A mistyped coordinate is refused on the spot, with the text the tester typed back at them.
+	panel.latitude_field.text = "not a latitude"
+	panel.move_button.pressed.emit()
+	checks.check("a mistyped coordinate is refused rather than guessed",
+		panel.feedback_label.visible and panel.feedback_label.text.contains("not a latitude"), panel.feedback_label.text)
+	checks.check("...and the phone stays where it was",
+		bool(Sensors.inside_radius("custom_house", 60.0)["ok"]), Sensors.summary())
+
+	# No fix is the state a story's authored fallback exists for, so it has to reach the gate.
+	panel.fix_toggle.set_pressed(true)
+	var starved := Sensors.inside_radius("custom_house", 60.0)
+	checks.check("switching the simulated fix off closes the gate rather than leaving it open",
+		not bool(starved["available"]), str(starved))
+	checks.check("...and the panel says the phone has no fix",
+		panel.readout_text().contains(tr("DEBUG_NO_FIX")), panel.readout_text())
+	panel.fix_toggle.set_pressed(false)
+	checks.check("...and the gate can be measured again",
+		bool(Sensors.inside_radius("custom_house", 60.0)["ok"]), Sensors.summary())
+
+	# The step counter the same way, because `min_steps` is the other location question a story asks.
+	panel.add_steps_button.pressed.emit()
+	checks.check_eq("steps advance from the panel", int(Sensors.steps()["count"]), 100)
+	panel.zero_steps_button.pressed.emit()
+	checks.check_eq("...and can be put back to zero from it", int(Sensors.steps()["count"]), 0)
+
+	# Remembering writes the file the next run reads, which is how a laptop keeps a position between
+	# launches without a command line.
+	panel.remember_button.pressed.emit()
+	checks.check("remembering writes the debug sensor file", FileAccess.file_exists("user://dev_sensors.json"), panel.feedback_label.text)
+	panel.forget_button.pressed.emit()
+	checks.check("...and forgetting removes it", not FileAccess.file_exists("user://dev_sensors.json"), panel.feedback_label.text)
+
+	# The honesty rule on the widget itself: on a device that answers GPS itself the controls are
+	# disabled and the panel says what it cannot do, instead of leaving dead buttons to press
+	# (guidelines §8). This is the state a phone with the simulated sensors switched off is in.
+	Settings.set_value("use_mock_sensors", false)
+	panel.refresh()
+	checks.check("the panel says when it has nothing to move",
+		panel.readout_text().contains(tr("DEBUG_DEVICE")), panel.readout_text())
+	checks.check("...and disables the controls instead of leaving them looking live",
+		panel.north_button.disabled and panel.move_button.disabled and not panel.latitude_field.editable,
+		Sensors.summary())
+	checks.check("...so a nudge does nothing", not panel.nudge(50.0, 0.0), Sensors.summary())
+	if stand_button != null:
+		stand_button.pressed.emit()
+		checks.check("...and a standing button says so instead of moving nothing quietly",
+			panel.feedback_label.text.contains(tr("DEBUG_DEVICE")), panel.feedback_label.text)
+	Settings.set_value("use_mock_sensors", true)
+	panel.refresh()
+	checks.check("the controls come back with the simulated provider",
+		not panel.north_button.disabled and panel.latitude_field.editable, Sensors.summary())
+
+	Session.leave_play()
+	App.enter_menu()

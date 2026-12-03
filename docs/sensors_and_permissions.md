@@ -87,8 +87,19 @@ If no singleton is found, the mock provider answers instead and `Capabilities.de
 These only work while the mock provider answers GPS (editor, CI, dev build) and return `false`
 rather than doing nothing silently on a phone using real GPS:
 
-- `Sensors.dev_teleport_to("custom_house")`, `Sensors.dev_set_position(lat, lon)`
-- `Sensors.dev_set_heading(degrees)`, `Sensors.dev_advance_steps(count)`
-- `user://dev_sensors.json` seeds a simulated start: `{"latitude": 55.6867, "longitude": 12.5701, "heading": 90, "steps": 120}`
+- `Sensors.dev_teleport_to("custom_house")`, `Sensors.dev_set_position(lat, lon, accuracy_m)`,
+  `Sensors.dev_nudge(north_m, east_m)` - the nudge goes through `GeoMath.destination_lat_lon()`, so it is
+  metres and not degrees of latitude.
+- `Sensors.dev_set_heading(degrees)`, `Sensors.dev_face_target("custom_house")`,
+  `Sensors.dev_set_steps(count)`, `Sensors.dev_advance_steps(count)`
+- `Sensors.dev_set_fix(false)` - no position at all, which is the state a step's `fallback` is authored
+  for. A failed reading clears the cached one, so the gate reports `available: false` instead of reusing
+  the last position this phone had.
+- Seeded from outside a run, in dev builds only: `-- --gps 55.69065,12.57221,40 --heading 90 --steps 1200
+  --no-gps`, the matching `ESCAPE_TOURS_*` environment variables, or `user://dev_sensors.json`
+  (`{"latitude": 55.6917, "longitude": 12.5683, "accuracy_m": 8.0, "heading": 90.0, "steps": 1200}`).
+- In play: the *Sensor debug* panel on the play screen (`game/play/debug_panel.gd`) offers the same as
+  controls, including *Stand at …* for the places the loaded story names (`Story.target_ids()`) and
+  *Remember this position*, which writes `user://dev_sensors.json` for the next run.
 
 `-- --real-sensors` (DevConfig) refuses the simulated providers when you are testing on a device.

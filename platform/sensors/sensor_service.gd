@@ -31,6 +31,25 @@ var _last_read_unix := 0.0
 func _ready() -> void:
 	_build_providers()
 	Log.info("Sensors: %s" % summary(), "Sensors")
+	# Settings -> Simulated sensors has to take effect now rather than at the next launch: a PC test
+	# session switches between the simulated provider and the real ones, and the debug panel reports
+	# which one it is talking to.
+	Settings.setting_changed.connect(_on_setting_changed)
+
+
+## Re-resolve every provider from the current settings and platform, and read once so the next gate
+## is not measured against a reading from a provider that no longer exists.
+func rebuild_providers() -> void:
+	_build_providers()
+	last_location.clear()
+	_last_read_unix = 0.0
+	location()
+	Log.info("Sensors: %s" % summary(), "Sensors")
+
+
+func _on_setting_changed(key: String, _value: Variant) -> void:
+	if key == "use_mock_sensors":
+		rebuild_providers()
 
 
 func _process(delta: float) -> void:
@@ -58,6 +77,10 @@ func location() -> Dictionary:
 		last_location = info
 		last_errors.erase("gps")
 	else:
+		# A failed reading clears the cached one. Keeping the last good position alive is how a phone
+		# that lost its fix would keep playing a story at a place it no longer stands at - inventing a
+		# reading is worse than refusing one (guidelines §8).
+		last_location = {}
 		last_errors["gps"] = String(info.get("reason", "unknown location failure"))
 	return info
 
@@ -209,20 +232,18 @@ func summary() -> String:
 
 # --- Development helpers ------------------------------------------------------
 
-## Development helpers. These only work while the mock provider is the one answering GPS,
-## which is the case in the editor, in CI and in a dev build with simulated sensors on.
-## They return false instead of silently doing nothing on a phone that is using real GPS.
+## Development helpers. These only work while the mock provider is the one answering the capability
+## in question, which is the case in the editor, in CI and in a dev build with simulated sensors on.
+## They return false instead of silently doing nothing on a phone that is using real GPS, and a screen
+## that offers them has to say so rather than leave a tester pressing dead buttons
+## (`game/play/debug_panel.gd`).
 
-func dev_set_position(latitude: float, longitude: float) -> bool:
-	if not _mock_is_answering_gps():
-		return false
-	_mock_provider.set_simulated_position(latitude, longitude)
-	_refresh_dev_reading()
-	return true
+func dev_inputs_available() -> bool:
+	return _mock_is_answering("gps")
 
 
 func dev_teleport_to(target_id: String) -> bool:
-	if not _mock_is_answering_gps():
+	if not _mock_is_answering("gps"):
 		return false
 	if not _mock_provider.teleport_to_target(target_id):
 		return false
@@ -230,21 +251,107 @@ func dev_teleport_to(target_id: String) -> bool:
 	return true
 
 
-func dev_set_heading(degrees: float) -> void:
+## accuracy_m < 0 keeps the accuracy the provider already has, so nudging a position cannot quietly
+## sharpen the reading a gate is being measured against.
+func dev_set_position(latitude: float, longitude: float, accuracy_m: float = -1.0) -> bool:
+	if not _mock_is_answering("gps"):
+		return false
+	if absf(latitude) > 90.0 or absf(longitude) > 180.0:
+		last_errors["gps"] = "latitude must be -90..90 and longitude -180..180"
+		return false
+	_mock_provider.set_simulated_position(latitude, longitude, accuracy_m)
+	_refresh_dev_reading()
+	return true
+
+
+## Move the simulated phone by metres north and east. Metres, not coordinate deltas: a gate measures
+## metres, and a debug input that added metres to a latitude would move the phone 111 km each time.
+func dev_nudge(north_m: float, east_m: float) -> bool:
+	if not _mock_is_answering("gps"):
+		return false
+	if not _mock_provider.nudge_m(north_m, east_m):
+		return false
+	_refresh_dev_reading()
+	return true
+
+
+## Switch the simulated fix off to prove that a step's authored fallback really is reachable, then
+## back on to resume the walk that was interrupted. The coordinates survive the switch.
+func dev_set_fix(has_fix: bool) -> bool:
+	if not _mock_is_answering("gps"):
+		return false
+	_mock_provider.set_fix_available(has_fix)
+	_refresh_dev_reading()
+	return true
+
+
+func dev_fix_available() -> bool:
+	return _mock_provider != null and _mock_provider.fix_available()
+
+
+func dev_set_heading(degrees: float) -> bool:
 	if _mock_provider == null:
-		return
+		return false
 	_mock_provider.set_heading(degrees)
 	_resolved.erase("compass")
+	return true
 
 
-func dev_advance_steps(count: int) -> void:
-	if _mock_provider == null:
-		return
+## Turn the simulated compass to face a target: how a facing clue gets tested on a desk, and how a
+## tester checks that `relative_bearing()` reports the turn rather than a raw bearing.
+func dev_face_target(target_id: String) -> bool:
+	if not _mock_is_answering("gps"):
+		return false
+	var target := TargetRegistry.get_target(target_id)
+	if target.is_empty():
+		last_errors["target"] = "unknown target id '%s'" % target_id
+		return false
+	var reading := current_location()
+	if not bool(reading.get("ok", false)):
+		return false
+	_mock_provider.set_heading(GeoMath.bearing_deg(
+		float(reading["latitude"]), float(reading["longitude"]),
+		float(target["latitude"]), float(target["longitude"])
+	))
+	_resolved.erase("compass")
+	return true
+
+
+func dev_set_steps(count: int) -> bool:
+	if not _mock_is_answering("steps"):
+		return false
+	_mock_provider.set_step_count(count)
+	return true
+
+
+func dev_advance_steps(count: int) -> bool:
+	if not _mock_is_answering("steps"):
+		return false
 	_mock_provider.advance_steps(count)
+	return true
+
+
+## Remember the simulated reading in user://dev_sensors.json so the next run starts there, which is
+## what makes a laptop a stand-in for a phone between sessions. Only the simulated provider can be
+## saved this way - a real position is never written to disk.
+func dev_save_sim_config() -> Dictionary:
+	if _mock_provider == null:
+		return {"ok": false, "reason": "there is no simulated provider to save"}
+	return _mock_provider.save_config()
+
+
+func dev_clear_sim_config() -> Dictionary:
+	if _mock_provider == null:
+		return {"ok": false, "reason": "there is no simulated provider to save"}
+	return _mock_provider.clear_config()
+
+
+func _mock_is_answering(capability: String) -> bool:
+	return _mock_provider != null and _provider_for(capability) == _mock_provider
 
 
 func _mock_is_answering_gps() -> bool:
-	return _mock_provider != null and _provider_for("gps") == _mock_provider
+	return _mock_is_answering("gps")
 
 
 ## A teleported position must be visible to the next gate in the same frame, not after the

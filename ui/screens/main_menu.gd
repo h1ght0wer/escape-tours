@@ -70,12 +70,46 @@ func _resume_last() -> void:
 
 
 func _dev_teleport() -> void:
-	# Stand the phone at the first target of the bundled story so gates and puzzles can be
-	# tested on a desk or in CI.
-	if Sensors.dev_teleport_to("custom_house"):
+	# Stand the phone at the first place the story gates on, so gates and puzzles can be tested on a
+	# desk or in CI. The ids come from the story itself - a dev aid must not know a story's places
+	# by hand any more than story JSON may hold coordinates.
+	var target_id := _first_story_target()
+	if target_id.is_empty():
+		set_feedback(tr("MENU_DEV_TELEPORT_FAILED"), false)
+		return
+	if Sensors.dev_teleport_to(target_id):
 		set_feedback(tr("MENU_DEV_TELEPORTED"), true)
 	else:
-		set_feedback(tr("MENU_DEV_TELEPORT_FAILED"), false)
+		# The device is answering GPS itself, so say which of the two failures happened rather than
+		# leave a developer looking for a button that worked.
+		set_feedback(tr("MENU_DEV_NO_SIMULATED_GPS"), false)
+
+
+func _first_story_target() -> String:
+	if Session.runtime != null and Session.runtime.story != null:
+		var playing: PackedStringArray = Session.runtime.story.target_ids()
+		if not playing.is_empty():
+			return playing[0]
+	if Session.story != null:
+		var loaded: PackedStringArray = Session.story.target_ids()
+		if not loaded.is_empty():
+			return loaded[0]
+
+	var candidates: PackedStringArray = []
+	if not App.selected_story_id.is_empty():
+		candidates.append(App.selected_story_id)
+	for story_id: String in SaveStore.saved_story_ids():
+		if not candidates.has(story_id):
+			candidates.append(story_id)
+	for story_id: String in candidates:
+		var result: Dictionary = Session.load_story(story_id)
+		if not bool(result.get("ok", false)):
+			continue
+		var story: Story = result["story"]
+		var ids: PackedStringArray = story.target_ids()
+		if not ids.is_empty():
+			return ids[0]
+	return ""
 
 
 func _add_action(text: String, action: Callable) -> void:

@@ -22,10 +22,11 @@ SCHEMA LINT OK (84 checks)                content/schema/*.schema.json still say
                                           StoryValidator, StoryConditions, AnswerChecker,
                                           PuzzleRegistry, Catalog, LocalStoryStore and AppVersion do,
                                           and the fixtures prove both
-PASS  [engine] 194 checks                 geo math, targets, every answer method, story
-                                          loading in en+da, a full playthrough, a blocked
-                                          gate plus its fallback, save/resume, join codes,
-                                          the sensor-gate rule, checksums, story ids,
+PASS  [engine] 274 checks                 geo math and its inverse, targets, every answer
+                                          method, story loading in en+da, a full playthrough,
+                                          a blocked gate plus its fallback, save/resume, join
+                                          codes, the sensor-gate rule, the debug sensor inputs
+                                          a PC run is played with, checksums, story ids,
                                           unsafe paths, installs and refusals, app versions
                                           and what each refusal offers instead,
                                           group facts applied to a runtime
@@ -36,14 +37,16 @@ PASS  [relay] 167 checks                  room lifecycle, host handover, late jo
                                           the room, who in the room cannot play the story, the
                                           reconnect schedule a dropped phone follows, and a
                                           measured full-room burst
-PASS  [ui] 189 checks                     every script compiles, every screen builds,
+PASS  [ui] 224 checks                     every script compiles, every screen builds,
                                           the Create button works, puzzles answer correctly,
                                           a member who cannot play the host's story ends on
                                           the problem screen with the reason and an offer,
                                           a handover says who moves the group, a phone that
                                           is dialling its relay back says so on the screen it
-                                          is already on, and a phone that gave up on a room is
-                                          offered that room or the join screen
+                                          is already on, a phone that gave up on a room is
+                                          offered that room or the join screen, and the play
+                                          screen's debug sensor panel moves the position a gate
+                                          measures without leaving the story
 PASS  [l10n] 8 checks                     CSV imported, en+da resolve, every tr() key has a
                                           row in both languages, no row is empty, and a
                                           formatted string asks for the same placeholders in
@@ -86,10 +89,15 @@ address in use, and a warning that sensors are simulated.
 Full manual pass through the bundled story (`harbour_windows`):
 
 1. *Play a story* -> *Harbour Windows* -> the brief step. *Continue* advances narrative steps.
-2. The `walk_over` step gates on being within 60 m of `custom_house`. Leave the phone where it is:
-   the gate stays closed and shows the distance. That is the "group is not there yet" state.
-3. Back to the menu -> *Developer tools -> Teleport to the first clue* -> play again: the gate
-   opens. This button is the only in-game dev aid.
+2. The `walk_over` step gates on being within 60 m of `custom_house`. The simulated phone starts next to
+   that place, so open *Sensor debug* and step it away - select *1 km* and press *North* twice. The gate
+   stays closed, the group is refused, and the screen says the distance. That is the "group is not there
+   yet" state, and it must stay closed rather than pass.
+3. Walk it back: press *South* until the distance the panel reports falls under 60 m, or press *Stand at
+   Custom House* - the gate re-measures and opens. Both are the same aid as the menu's
+   *Developer tools -> Teleport to the first clue*, which is the one to use when the story has already
+   been left; the play screen's panel is the one that keeps you standing on the step while you do it.
+   The arrow keys walk the simulated phone while the panel is open.
 4. `windows` asks for a number: submit `9` (the step's `verify.expected`). Submit something wrong
    first - a wrong answer must show feedback and keep the step open (`max_tries` is 8).
 5. `code_word` asks for a word: submit `lygten`. Wrong spellings must be rejected.
@@ -102,8 +110,10 @@ Full manual pass through the bundled story (`harbour_windows`):
    the menu; back on the menu quits the app (that is what `quit_on_go_back=false` plus
    `App.handle_back()` is for). The play screen has no Leave button, so back is the way out.
 
-To test an authored fallback: reach a gated step *without* teleporting and press *We are here*. It
-only appears when the step has a `fallback` block - a step without one must have no way past.
+To test an authored fallback: reach a gated step and tick *Simulate no GPS fix* in the debug panel (or
+start the run with `-- --no-gps`). The gate becomes unmeasurable rather than merely closed, the step says
+so, and *We are here* appears - it only appears when the step has a `fallback` block, and a step without
+one must have no way past. Turning the fix back on re-measures the same gate.
 
 ## 3. Headless one-shot smoke test
 
@@ -253,28 +263,51 @@ updating live, and story progress staying in sync.
 ## 5. Sensors
 
 Simulated sensors are on by default (`use_mock_sensors`), which is what makes sections 2-4 possible
-on a laptop. To control the simulated position:
+on a laptop. Four ways to control the simulated phone, in the order they are read:
 
+- Command line and environment, honoured only while developer tools are on:
+  `-- --gps 55.69065,12.57221,40 --heading 90 --steps 1200 --no-gps`, or `ESCAPE_TOURS_GPS`,
+  `ESCAPE_TOURS_HEADING`, `ESCAPE_TOURS_STEPS`, `ESCAPE_TOURS_NO_GPS`. A coordinate that is malformed or
+  out of range is refused with a reason rather than moved somewhere plausible.
 - `user://dev_sensors.json`, read once at startup:
-  `{"latitude": 55.6867, "longitude": 12.5701, "heading": 90, "steps": 120}`
-- In-game: *Developer tools -> Teleport to the first clue*.
-- In checks: `Sensors.dev_set_position(lat, lon)`, `Sensors.dev_teleport_to("<target id>")`,
-  `Sensors.dev_set_heading(deg)`, `Sensors.dev_advance_steps(n)`. These return `false` instead of
-  silently doing nothing when the mock provider is not the one answering GPS - assert that return
-  value in any test you write.
+  `{"latitude": 55.6917, "longitude": 12.5683, "accuracy_m": 8.0, "heading": 90.0, "steps": 1200}`.
+  The panel's *Remember this position* writes it and *Forget the saved position* removes it.
+- In play: the *Sensor debug* panel on the play screen (position, gate distance, nudging by metres,
+  arrow keys, *Stand at …* for the places this story names, compass, steps, no-fix, remember). The menu's
+  *Teleport to the first clue* is the same aid from outside a story. Both take their targets from the
+  loaded story's `Story.target_ids()` rather than from coordinates a screen keeps.
+- In checks: `Sensors.dev_set_position(lat, lon, accuracy_m)`, `Sensors.dev_teleport_to("<target id>")`,
+  `Sensors.dev_nudge(north_m, east_m)`, `Sensors.dev_set_fix(bool)`, `Sensors.dev_face_target(id)`,
+  `Sensors.dev_set_heading(deg)`, `Sensors.dev_set_steps(count)`, `Sensors.dev_advance_steps(n)`,
+  `Sensors.dev_save_sim_config()`, `Sensors.dev_clear_sim_config()`. These return `false` instead of
+  silently doing nothing when the mock provider is not the one answering GPS - assert that return value
+  in any test you write.
 
-Two behaviours to re-test whenever `platform/sensors/` changes:
+Four behaviours to re-test whenever `platform/sensors/` changes:
 
-- **Staleness**: after teleporting, a gate must read the new position immediately
-  (`Sensors.current_location()` re-reads once a cached value is older than `READING_MAX_AGE_SECONDS`).
-- **Accuracy**: `inside_radius()` widens a gate by half the reported accuracy, so an indoor 40 m
-  reading does not fail a 60 m clue.
+- **Staleness**: after teleporting, a gate must read the new position immediately. A dev aid refreshes
+  the cached reading itself, and `Sensors.current_location()` re-reads once a cached value is older than
+  `READING_MAX_AGE_SECONDS`.
+- **Accuracy**: `inside_radius()` widens a gate by half the reported accuracy and reports the radius it
+  used in `effective_radius_m`, so an indoor 40 m reading does not fail a 60 m clue - and a 0 m reading
+  300 m away does not pass one.
+- **Metres, not degrees**: a nudge goes through `GeoMath.destination_lat_lon()`, so 100 m moves the phone
+  100 m. A lat/lon delta would move it 11 km per metre and every gate would read a group miles away.
+- **A lost fix clears the cached position**: when `location()` fails, `current_location()` reports the
+  failure rather than the last good reading, so a gate answers `available: false` instead of walking the
+  story on a place the phone no longer stands at. `StoryConditions` puts that in `unavailable`, which is
+  the state a step's `fallback` is authored for.
 
 To exercise the real-provider path (it reports unsupported on a laptop, which is the point):
 
 ```bash
 godot --path . -- --real-sensors        # Capabilities.describe() should say unsupported/unknown
 ```
+
+Settings -> *Simulated sensors* is the same switch without a command line, and it takes effect on the
+running providers immediately (`Sensors.rebuild_providers()`) - on either setting, every dev aid above
+returns `false` and a gate says it cannot be answered rather than pretending. None of this proves a
+phone's GPS: that is section 8 and OI-02.
 
 ## 6. Localisation
 
@@ -306,6 +339,8 @@ has no entry.
 
 - Real GPS, the Android location plugin and OS permission prompts - `docs/sensors_and_permissions.md`
   states the plugin API the wrapper expects. `-- --real-sensors` only proves the app degrades honestly.
+  The PC debug sensor inputs (section 5) prove the gate maths, the readouts and the fallback path; they
+  do not exercise a phone, and they do not close OI-02.
 - Export presets for Android/iOS: none exist yet, so nothing here has ever run on a phone (OI-01).
 - A `.pck` story pack: the JSON half of the download path is proven by `tools/download_smoke.sh`, the
   pack half has no fixture and nothing can build one yet (OI-27).

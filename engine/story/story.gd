@@ -81,3 +81,25 @@ func required_sensors() -> PackedStringArray:
 	for sensor: Variant in manifest.get("required_sensors", []):
 		sensors.append(String(sensor))
 	return sensors
+
+
+## Every target id this story's steps name, in step order, without repeats. A developer tool uses
+## this to offer "stand at <target>" for the story actually loaded, so no dev aid has to know a
+## story's places by hand - the same rule that keeps coordinates out of story JSON (ADR-0007).
+func target_ids() -> PackedStringArray:
+	var found: PackedStringArray = []
+	for chapter: StoryChapter in chapters:
+		for step_id: String in chapter.step_ids:
+			_collect_target(steps.get(step_id, null), found)
+	# A step no chapter lists is still playable, so its target counts too.
+	for step_id: String in steps:
+		_collect_target(steps.get(step_id, null), found)
+	return found
+
+
+func _collect_target(entry: StoryStep, found: PackedStringArray) -> void:
+	if entry == null:
+		return
+	var target_id := entry.target_id()
+	if not target_id.is_empty() and not found.has(target_id):
+		found.append(target_id)

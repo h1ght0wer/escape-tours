@@ -199,6 +199,14 @@ that says why - a guideline is not a law, it is the default someone else has to 
   (ADR-0008), and the gate must stay closed - not pass - when the group simply is not there yet.
 - Dev aids return `false` when the mock provider is not answering GPS. Assert that return value in
   any test that uses them.
+- A dev aid is built only when `DevConfig.is_enabled()`, and it moves the simulated provider rather than
+  inventing a reading for a device that is answering for itself: `game/play/debug_panel.gd` and
+  `-- --gps` are that rule written down. It takes its places from the loaded story
+  (`Story.target_ids()`), never from coordinates it keeps by hand - the same rule story JSON follows
+  (ADR-0007).
+- A failed reading clears the cached one. A gate that cannot be measured reports `available: false` and
+  lands in a step's `unavailable` list, which is what an authored `fallback` exists for; a stale position
+  is an invented one.
 - A new permission means updating `Permissions` (capability, Android manifest, iOS plist,
   `rationale_text_id`) and `docs/sensors_and_permissions.md` in the same change.
 

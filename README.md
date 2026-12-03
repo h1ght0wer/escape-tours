@@ -25,10 +25,17 @@ Useful dev flags (after `--`), read by `main/dev_config.gd`:
 | `--server ws://host:port` | Which relay to use (also `ESCAPE_TOURS_SERVER`, `user://dev_config.json`). |
 | `--name <name>` | Player name announced in a room. |
 | `--real-sensors` | Refuse the simulated sensor providers. |
+| `--gps lat,lon[,accuracy]` | Stand the simulated phone at a coordinate, degrees and metres (also `ESCAPE_TOURS_GPS`). Dev runs only. |
+| `--heading <degrees>` | The simulated compass (also `ESCAPE_TOURS_HEADING`). Dev runs only. |
+| `--steps <count>` | The simulated step counter (also `ESCAPE_TOURS_STEPS`). Dev runs only. |
+| `--no-gps` | Start with no position at all, which is the state a story's authored `fallback` exists for (also `ESCAPE_TOURS_NO_GPS=1`). Dev runs only. |
 | `--quiet` | Quieter logging. |
 
-Simulated sensors are on by default (desktop has no GPS), which is why a story's location
-gates can be satisfied with the menu's *Teleport to the first clue*.
+Simulated sensors are on by default (desktop has no GPS), which is why location gameplay can be played on
+a laptop at all: the play screen carries a *Sensor debug* panel that walks the simulated phone by metres,
+stands it at a place the loaded story names, and reports what each gate then measures. The menu's
+*Teleport to the first clue* does the same from the menu. None of it is a phone's GPS - OI-02 stays open
+until a real location plugin answers on a device (`docs/design/outstanding_issues.md`).
 
 ## Run the group relay
 

@@ -137,3 +137,46 @@ PROBLEM_ROOM_RETRY_UNKNOWN,Ask the relay for your room again,Bed serveren om dit
 PROBLEM_ROOM_RETRY_HINT,"It dials the relay again with the code this phone remembers.","Den ringer serveren op igen med den kode, denne telefon husker."
 PROBLEM_ROOM_JOIN,Join a room with a code,Tilslut et rum med en kode
 PROBLEM_ROOM_JOIN_HINT,"Only the phone that started a room can start it again - ask whoever started it for the new code.","Kun den telefon, der startede rummet, kan starte det igen - spørg den, der startede det, efter den nye kode."
+DEBUG_TITLE,Sensor debug,Sensor-fejlfinding
+DEBUG_HIDE,Hide sensor debug,Skjul sensor-fejlfinding
+DEBUG_POSITION,Simulated position: %s (±%s),Simuleret position: %s (±%s)
+DEBUG_NO_FIX,The simulated phone has no GPS fix,Den simulerede telefon har ingen GPS-fastlåsning
+DEBUG_FIX_BACK,The simulated phone has a fix again,Den simulerede telefon har fastlåsning igen
+DEBUG_DEVICE,"This device answers GPS itself, so these controls do nothing","Enheden bruger sin egen GPS, så disse knapper gør intet"
+DEBUG_MOVE_HEADER,Move the simulated phone,Flyt den simulerede telefon
+DEBUG_LATITUDE,Latitude,Breddegrad
+DEBUG_LONGITUDE,Longitude,Længdegrad
+DEBUG_ACCURACY,Accuracy (m),Nøjagtighed (m)
+DEBUG_MOVE,Move here,Flyt hertil
+DEBUG_MOVE_FAILED,%s is not a latitude and longitude,%s er ikke en bredde- og længdegrad
+DEBUG_STEP_DISTANCE,Step distance,Skridtlængde
+DEBUG_STEP_1M,1 m,1 m
+DEBUG_STEP_10M,10 m,10 m
+DEBUG_STEP_100M,100 m,100 m
+DEBUG_STEP_1KM,1 km,1 km
+DEBUG_NORTH,North,Nord
+DEBUG_SOUTH,South,Syd
+DEBUG_EAST,East,Øst
+DEBUG_WEST,West,Vest
+DEBUG_KEYS_NOTE,"Arrow keys walk the simulated phone while this panel is open","Piltasterne flytter den simulerede telefon, mens dette panel er åbent"
+DEBUG_TARGETS_HEADER,Stand at a place in this story,Stå ved et sted i denne historie
+DEBUG_STAND_AT,Stand at %s,Stå ved %s
+DEBUG_STOOD_AT,Standing at %s,Du står ved %s
+DEBUG_NO_TARGETS,This story has no registered place to stand at,Denne historie har intet registreret sted at stå
+DEBUG_NO_GATE,This step is not gated on a place,Dette skridt kræver ikke et sted
+DEBUG_GATE_UNAVAILABLE,The gate cannot be measured: %s,Kravet kan ikke måles: %s
+DEBUG_AT_TARGET,%s: %s away - the gate is open,%s: %s væk - kravet er opfyldt
+DEBUG_DISTANCE_TO,%s: %s away (gate needs %s),%s: %s væk (kravet er %s)
+DEBUG_HEADING,Heading (degrees),Retning (grader)
+DEBUG_FACE,Face %s,Vend dig mod %s
+DEBUG_HEADING_FAILED,%s is not a heading in degrees,%s er ikke en retning i grader
+DEBUG_STEPS,Steps: %s,Skridt: %s
+DEBUG_ADD_STEPS,+100 steps,+100 skridt
+DEBUG_ZERO_STEPS,Steps to zero,Skridt til nul
+DEBUG_NO_FIX_TOGGLE,Simulate no GPS fix,Simulér ingen GPS-fastlåsning
+DEBUG_REMEMBER,Remember this position,Husk denne position
+DEBUG_FORGET,Forget the saved position,Glem den gemte position
+DEBUG_REMEMBERED,Saved to %s,Gemt til %s
+DEBUG_FORGOTTEN,Removed the saved position,Den gemte position er slettet
+DEBUG_FAILED,Could not do that: %s,Kunne ikke gøre det: %s
+MENU_DEV_NO_SIMULATED_GPS,"Simulated sensors are off, so the position cannot be moved","Simulerede sensorer er slået fra, så positionen kan ikke flyttes"

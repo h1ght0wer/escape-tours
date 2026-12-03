@@ -7,8 +7,15 @@ extends SensorProvider
 ## deterministically. The simulated position defaults to standing next to the first
 ## target in the registry so a fresh checkout can play a story immediately.
 ##
-## Optional override (read once per run): user://dev_sensors.json
-##   { "latitude": 55.6917, "longitude": 12.5683, "heading": 90.0, "steps": 1200 }
+## Optional overrides, read once per run, highest first:
+##   1. command line / environment (`DevConfig.debug_*`):
+##      `-- --gps 55.69065,12.57221,40 --heading 90 --steps 1200 --no-gps`
+##   2. user://dev_sensors.json
+##      { "latitude": 55.6917, "longitude": 12.5683, "accuracy_m": 8.0, "heading": 90.0, "steps": 1200 }
+##   3. standing next to the first target in the registry
+##
+## A turned-off fix keeps the coordinates it had, because the debug panel turns the fix back on to
+## resume the walk it was testing.
 
 const SIM_CONFIG_PATH := "user://dev_sensors.json"
 
@@ -16,13 +23,15 @@ var _latitude: float = 0.0
 var _longitude: float = 0.0
 var _heading: float = 0.0
 var _steps: int = 0
-var _position_valid := false
+var _has_coordinates := false
+var _fix_available := true
 var _accuracy_m: float = 8.0
 
 
 func _init() -> void:
 	_load_sim_config()
-	if not _position_valid:
+	_apply_debug_inputs()
+	if not _has_coordinates:
 		_stand_next_to_first_target()
 
 
@@ -43,8 +52,12 @@ func request_permission(cap: String) -> int:
 
 
 func location() -> Dictionary:
-	if not _position_valid:
+	if not _has_coordinates:
 		return {"ok": false, "reason": "mock provider has no simulated position"}
+	if not _fix_available:
+		# A refused reading, not a fake one: this is how a desk test exercises the authored
+		# fallback a story declares for a phone that cannot see the clue (ADR-0008).
+		return {"ok": false, "reason": "simulated GPS fix is switched off"}
 	return {
 		"ok": true,
 		"latitude": _latitude,
@@ -77,11 +90,51 @@ func capture_photo(target_dir: String) -> Dictionary:
 
 # --- Development helpers (never called by gameplay code) -----------------------
 
-func set_simulated_position(latitude: float, longitude: float, accuracy_m: float = 8.0) -> void:
+## accuracy_m < 0 keeps the accuracy the provider already had: nudging a position must not silently
+## sharpen the reading a gate is being tested against.
+func set_simulated_position(latitude: float, longitude: float, accuracy_m: float = -1.0) -> void:
 	_latitude = latitude
 	_longitude = longitude
-	_accuracy_m = accuracy_m
-	_position_valid = true
+	if accuracy_m >= 0.0:
+		_accuracy_m = accuracy_m
+	_has_coordinates = true
+
+
+func simulated_latitude() -> float:
+	return _latitude
+
+
+func simulated_longitude() -> float:
+	return _longitude
+
+
+func simulated_accuracy_m() -> float:
+	return _accuracy_m
+
+
+func has_simulated_position() -> bool:
+	return _has_coordinates
+
+
+func fix_available() -> bool:
+	return _fix_available
+
+
+## Move by metres north/east using the same earth maths the gates measure with. Adding metres to a
+## latitude would have moved the phone 111 km and every gate would have read a group miles away.
+func nudge_m(north_m: float, east_m: float) -> bool:
+	if not _has_coordinates:
+		return false
+	var moved := GeoMath.destination_lat_lon(_latitude, _longitude, 0.0, north_m)
+	moved = GeoMath.destination_lat_lon(moved.x, moved.y, 90.0, east_m)
+	set_simulated_position(moved.x, moved.y)
+	return true
+
+
+## Switch the simulated fix off or on. The coordinates survive, so switching it back on resumes the
+## walk that was interrupted rather than starting a new one somewhere else.
+func set_fix_available(has_fix: bool) -> void:
+	_fix_available = has_fix
 
 
 func teleport_to_target(target_id: String, offset_m: float = 5.0) -> bool:
@@ -93,7 +146,7 @@ func teleport_to_target(target_id: String, offset_m: float = 5.0) -> bool:
 	# A few metres south so `distance_to_target` is non-zero but well inside radius.
 	_latitude -= offset_m / 111320.0
 	_accuracy_m = 4.0
-	_position_valid = true
+	_has_coordinates = true
 	return true
 
 
@@ -109,13 +162,64 @@ func advance_steps(count: int) -> void:
 	_steps = maxi(0, _steps + count)
 
 
+## Write the current simulated reading where the next run will pick it up. This is the difference
+## between "the laptop is by the clock tower for this session" and "the laptop starts there".
+func save_config() -> Dictionary:
+	if not _has_coordinates:
+		return {"ok": false, "reason": "the simulated provider has no position to save"}
+	var payload := {
+		"latitude": _latitude,
+		"longitude": _longitude,
+		"accuracy_m": _accuracy_m,
+		"heading": _heading,
+		"steps": _steps,
+	}
+	var file := FileAccess.open(SIM_CONFIG_PATH, FileAccess.WRITE)
+	if file == null:
+		return {"ok": false, "reason": "could not write %s" % SIM_CONFIG_PATH}
+	file.store_string(JSON.stringify(payload, "  "))
+	return {"ok": true, "reason": "", "path": SIM_CONFIG_PATH}
+
+
+func clear_config() -> Dictionary:
+	if not FileAccess.file_exists(SIM_CONFIG_PATH):
+		return {"ok": false, "reason": "there is no saved simulated position to remove"}
+	# DirAccess wants a real filesystem path, not a user:// one (ADR-0013).
+	if DirAccess.remove_absolute(ProjectSettings.globalize_path(SIM_CONFIG_PATH)) != OK:
+		return {"ok": false, "reason": "could not remove %s" % SIM_CONFIG_PATH}
+	return {"ok": true, "reason": "", "path": SIM_CONFIG_PATH}
+
+
 func _stand_next_to_first_target() -> void:
 	for id: String in TargetRegistry.known_ids():
 		if teleport_to_target(id):
 			return
 	_latitude = 0.0
 	_longitude = 0.0
-	_position_valid = false
+	_has_coordinates = false
+
+
+## Command line and environment beat user://dev_sensors.json: an explicit argument is the tester
+## saying "where this run starts", and it should not lose to a leftover file.
+func _apply_debug_inputs() -> void:
+	var position: Dictionary = DevConfig.debug_position()
+	if bool(position.get("ok", false)):
+		set_simulated_position(
+			float(position["latitude"]),
+			float(position["longitude"]),
+			float(position.get("accuracy_m", -1.0))
+		)
+
+	var heading := DevConfig.debug_heading()
+	if not is_nan(heading):
+		set_heading(heading)
+
+	var steps := DevConfig.debug_steps()
+	if steps >= 0:
+		set_step_count(steps)
+
+	if DevConfig.debug_no_fix():
+		_fix_available = false
 
 
 func _load_sim_config() -> void:
@@ -127,8 +231,10 @@ func _load_sim_config() -> void:
 		return
 	var config: Dictionary = parsed
 	if config.has("latitude") and config.has("longitude"):
-		set_simulated_position(float(config["latitude"]), float(config["longitude"]), float(config.get("accuracy_m", 8.0)))
+		set_simulated_position(float(config["latitude"]), float(config["longitude"]), float(config.get("accuracy_m", -1.0)))
 	if config.has("heading"):
 		set_heading(float(config["heading"]))
 	if config.has("steps"):
 		set_step_count(int(config["steps"]))
+	if bool(config.get("no_fix", false)):
+		_fix_available = false

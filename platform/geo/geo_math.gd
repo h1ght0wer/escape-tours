@@ -37,6 +37,36 @@ static func wrap_deg(deg: float) -> float:
 	return fmod(deg + 360.0, 360.0)
 
 
+## The coordinate reached by travelling `distance_m` from a starting point along `bearing_deg`
+## (degrees clockwise from north). Returns Vector2(latitude, longitude) - x is latitude.
+##
+## This is the inverse of `distance_m`, and both are needed: a debug input that "walks 10 m north"
+## by adding 10 to a latitude would move the phone 111 km, and every gate that measures the result
+## would read a group that is nowhere near the clue.
+static func destination_lat_lon(from_lat: float, from_lon: float, bearing_deg: float, distance_m: float) -> Vector2:
+	if distance_m == 0.0:
+		return Vector2(from_lat, from_lon)
+
+	var angular := distance_m / EARTH_RADIUS_M
+	var bearing := _to_rad(bearing_deg)
+	var from_lat_rad := _to_rad(from_lat)
+	var from_lon_rad := _to_rad(from_lon)
+	var sin_to_lat := sin(from_lat_rad) * cos(angular) + cos(from_lat_rad) * sin(angular) * cos(bearing)
+	var to_lat := _to_deg(asin(clampf(sin_to_lat, -1.0, 1.0)))
+	var d_lon := atan2(
+		sin(bearing) * sin(angular) * cos(from_lat_rad),
+		cos(angular) - sin(from_lat_rad) * sin_to_lat
+	)
+	var to_lon := _to_deg(from_lon_rad + d_lon)
+
+	# Keep the coordinate in the range a reader (and every other function here) expects.
+	if to_lon > 180.0:
+		to_lon -= 360.0
+	elif to_lon < -180.0:
+		to_lon += 360.0
+	return Vector2(to_lat, to_lon)
+
+
 ## Human readable distance for the UI ("120 m", "1.4 km").
 static func format_distance(meters: float) -> String:
 	if meters < 0.0:

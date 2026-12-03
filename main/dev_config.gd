@@ -60,6 +60,116 @@ static func force_real_sensors() -> bool:
 	return has_flag("real-sensors")
 
 
+# --- PC prototype debug inputs -------------------------------------------------
+#
+# Location gameplay is developed on a laptop, where there is no GPS at all, so the simulated
+# provider needs to be seedable from outside: a run that starts at a chosen coordinate is how a
+# gate, a fallback and a distance readout get tested by hand.
+#
+#   godot --path . -- --gps 55.69065,12.57221
+#   godot --path . -- --gps 55.69065,12.57221,40 --heading 90 --steps 1200
+#   ESCAPE_TOURS_GPS=55.69065,12.57221 godot --path .
+#   godot --path . -- --no-gps          # start with no fix, to exercise a step's fallback
+#
+# They are honoured only while developer tools are on, for the same reason a release build ignores
+# a stored relay address: a shipped build cannot be moved onto a clue by whoever runs it.
+
+const GPS_ENV := "ESCAPE_TOURS_GPS"
+const HEADING_ENV := "ESCAPE_TOURS_HEADING"
+const STEPS_ENV := "ESCAPE_TOURS_STEPS"
+const NO_GPS_ENV := "ESCAPE_TOURS_NO_GPS"
+
+
+static func debug_inputs_enabled() -> bool:
+	return is_enabled()
+
+
+## {"ok", "latitude", "longitude", "accuracy_m", "reason"}. Command line wins over the
+## environment; neither is an error when absent - the mock provider then falls back to
+## `user://dev_sensors.json` and to standing next to the first target.
+static func debug_position() -> Dictionary:
+	if not debug_inputs_enabled():
+		return {
+			"ok": false,
+			"reason": "debug sensor inputs are off in a build without developer tools",
+		}
+	var from_cli := flag("gps")
+	var text := from_cli if not from_cli.is_empty() else OS.get_environment(GPS_ENV)
+	if text.is_empty():
+		return {"ok": false, "reason": "no debug position was given"}
+	var parsed := parse_position(text)
+	if not bool(parsed["ok"]):
+		push_warning("Debug GPS ignored: %s" % String(parsed["reason"]))
+	return parsed
+
+
+## NAN when nothing was given, so the caller can tell "unset" from "zero degrees".
+static func debug_heading() -> float:
+	if not debug_inputs_enabled():
+		return NAN
+	var raw := flag("heading")
+	if raw.is_empty():
+		raw = OS.get_environment(HEADING_ENV)
+	if raw.is_empty() or not raw.is_valid_float():
+		return NAN
+	return GeoMath.wrap_deg(raw.to_float())
+
+
+## -1 when nothing was given.
+static func debug_steps() -> int:
+	if not debug_inputs_enabled():
+		return -1
+	var raw := flag("steps")
+	if raw.is_empty():
+		raw = OS.get_environment(STEPS_ENV)
+	if raw.is_empty() or not raw.is_valid_int():
+		return -1
+	return maxi(0, int(raw))
+
+
+static func debug_no_fix() -> bool:
+	if not debug_inputs_enabled():
+		return false
+	if has_flag("no-gps"):
+		return true
+	var from_env := OS.get_environment(NO_GPS_ENV).strip_edges().to_lower()
+	return from_env == "1" or from_env == "true"
+
+
+## "lat,lon" or "lat,lon,accuracy_m". Deliberately strict: a mistyped coordinate has to say so,
+## because silently moving the simulated phone to a plausible-looking place is how a desk test
+## passes a clue it never reached.
+static func parse_position(text: String) -> Dictionary:
+	var parts: PackedStringArray = []
+	for part: String in text.split(","):
+		parts.append(part.strip_edges())
+	if parts.size() < 2 or parts.size() > 3:
+		return {"ok": false, "reason": "expected latitude,longitude[,accuracy] (got '%s')" % text}
+	if not parts[0].is_valid_float() or not parts[1].is_valid_float():
+		return {"ok": false, "reason": "latitude and longitude must be numbers (got '%s')" % text}
+
+	var latitude := float(parts[0])
+	var longitude := float(parts[1])
+	if absf(latitude) > 90.0 or absf(longitude) > 180.0:
+		return {
+			"ok": false,
+			"reason": "latitude must be -90..90 and longitude -180..180 (got %s, %s)" % [latitude, longitude],
+		}
+
+	var accuracy := -1.0
+	if parts.size() == 3:
+		if not parts[2].is_valid_float():
+			return {"ok": false, "reason": "accuracy must be a number of metres (got '%s')" % parts[2]}
+		accuracy = maxf(0.0, float(parts[2]))
+	return {
+		"ok": true,
+		"latitude": latitude,
+		"longitude": longitude,
+		"accuracy_m": accuracy,
+		"reason": "",
+	}
+
+
 ## Developer tools (teleport, debug screens) stay out of release builds. Override with
 ## `-- --dev` when you need them inside an exported release build.
 static func is_enabled() -> bool:
@@ -69,11 +179,17 @@ static func is_enabled() -> bool:
 
 
 static func describe() -> String:
-	return "server=%s | dev tools=%s | real sensors only=%s" % [
-		server_url(),
-		"on" if is_enabled() else "off",
-		"yes" if force_real_sensors() else "no",
+	var parts: PackedStringArray = [
+		"server=%s" % server_url(),
+		"dev tools=%s" % ("on" if is_enabled() else "off"),
+		"real sensors only=%s" % ("yes" if force_real_sensors() else "no"),
 	]
+	# A seeded position belongs on the status line: the first thing a location test needs to know
+	# is that the phone it is looking at was put somewhere by a command line.
+	var position := debug_position()
+	if bool(position.get("ok", false)):
+		parts.append("debug gps=%.5f, %.5f" % [float(position["latitude"]), float(position["longitude"])])
+	return " | ".join(parts)
 
 
 static func quiet_logging() -> bool:

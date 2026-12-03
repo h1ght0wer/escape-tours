@@ -23,6 +23,7 @@ func _ready() -> void:
 	_check_story_store_rules()
 	_check_app_versions()
 	_check_group_facts()
+	_check_debug_sensor_inputs()
 
 	if checks.report() == 0:
 		get_tree().quit(0)
@@ -43,6 +44,21 @@ func _check_geo_math() -> void:
 	checks.check_eq("turn_from(10, 350) wraps the other way", GeoMath.turn_from(10.0, 350.0), -20.0)
 	checks.check_eq("wrap_deg normalises 720", GeoMath.wrap_deg(720.0), 0.0)
 	checks.check("distances are formatted for humans", GeoMath.format_distance(1234.0).contains("km"), GeoMath.format_distance(1234.0))
+
+	# The inverse of `distance_m`, which the debug sensor inputs need: a nudge is a distance, so it
+	# has to be produced by the same earth maths a gate measures with.
+	var start := Vector2(55.69065, 12.57221)
+	var north := GeoMath.destination_lat_lon(start.x, start.y, 0.0, 111.32)
+	checks.check("111 m north changes the latitude by about 0.001", absf(north.x - 55.69165) < 0.0002, str(north))
+	checks.check("...and the longitude stays where it was", absf(north.y - start.y) < 0.000001, str(north))
+	var east := GeoMath.destination_lat_lon(start.x, start.y, 90.0, 100.0)
+	checks.check("100 m east leaves the latitude alone", absf(east.x - start.x) < 0.000001, str(east))
+	var measured := GeoMath.distance_m(start.x, start.y, east.x, east.y)
+	checks.check("a 100 m step measures as 100 m", absf(measured - 100.0) < 0.5, "got %f m" % measured)
+	var back := GeoMath.destination_lat_lon(east.x, east.y, 270.0, 100.0)
+	var round_trip := GeoMath.distance_m(start.x, start.y, back.x, back.y)
+	checks.check("the opposite bearing walks back to the start", round_trip < 0.5, "got %f m" % round_trip)
+	checks.check_eq("zero metres does not move the phone", GeoMath.destination_lat_lon(start.x, start.y, 45.0, 0.0), start)
 
 
 func _check_targets() -> void:
@@ -100,6 +116,13 @@ func _check_story_load() -> void:
 	checks.check("story has chapters and steps", story.chapters.size() == 2 and story.step_count() >= 5)
 	checks.check("terminal step always exists", story.has_step("end"))
 	checks.check("story text resolves", story.text("ch1.brief").length() > 10)
+
+	# A dev aid is allowed to offer "stand at <place>" for the story that is loaded, because the story
+	# names its places - which is what keeps a developer tool from hardcoding one story's targets.
+	var story_targets: PackedStringArray = story.target_ids()
+	checks.check("a story names the places it gates on", story_targets.has("custom_house"), str(story_targets))
+	checks.check("...including the place a clue points at", story_targets.has("harbour_clock"), str(story_targets))
+	checks.check("...without repeats", story_targets.size() == 2, str(story_targets))
 
 	var danish := StoryLoader.load_from_dir("res://content/stories/harbour_windows", "da")
 	checks.check("story loads in Danish too", bool(danish["ok"]))
@@ -524,3 +547,185 @@ func _check_group_facts() -> void:
 		member.current_step_id, answered.current_step_id)
 	checks.check_eq("...and they agree about what is solved", member.solved_steps, answered.solved_steps)
 	Sensors.dev_set_position(55.60, 12.10)
+
+
+## The debug sensor inputs the PC prototype is played with: the command-line and environment seeds,
+## the aids the play screen's debug panel calls, what a gate then measures, and the rule that none of
+## them do anything once the device itself answers GPS (guidelines §8). Last in the suite because it
+## moves the simulated position and switches providers around.
+func _check_debug_sensor_inputs() -> void:
+	var house := TargetRegistry.get_target("custom_house")
+	checks.check("the bundled target has coordinates to test against", not house.is_empty(), str(house))
+
+	_check_debug_position_parser()
+	_check_debug_environment_seeds()
+	_check_debug_aids_and_gates()
+	_check_debug_aids_refused_on_real_sensors()
+
+
+func _check_debug_position_parser() -> void:
+	var plain: Dictionary = DevConfig.parse_position("55.69065,12.57221")
+	checks.check("a coordinate pair parses", bool(plain.get("ok", false)), str(plain))
+	checks.check_eq("parsed latitude", float(plain.get("latitude", 0.0)), 55.69065)
+	checks.check_eq("parsed longitude", float(plain.get("longitude", 0.0)), 12.57221)
+	checks.check_eq("no accuracy given means unset rather than zero", float(plain.get("accuracy_m", 0.0)), -1.0)
+
+	var spaced: Dictionary = DevConfig.parse_position(" 55.69065 , 12.57221 , 40 ")
+	checks.check("spacing is tolerated", bool(spaced.get("ok", false)), str(spaced))
+	checks.check_eq("...and an accuracy is read when given", float(spaced.get("accuracy_m", 0.0)), 40.0)
+
+	# A mistyped coordinate must be refused, not moved to somewhere plausible: a desk test that
+	# silently lands 400 m from the clue passes a clue the group never reached.
+	for bad: String in ["", "55.69065", "lat,lon", "55.69065,12.57221,none", "91,12.57221", "55.69065,181", "1,2,3,4"]:
+		var refused: Dictionary = DevConfig.parse_position(bad)
+		checks.check("'%s' is refused with a reason" % bad,
+			not bool(refused.get("ok", false)) and not String(refused.get("reason", "")).is_empty(), str(refused))
+
+
+func _check_debug_environment_seeds() -> void:
+	OS.set_environment(DevConfig.GPS_ENV, "55.69065,12.57221,20")
+	var from_env: Dictionary = DevConfig.debug_position()
+	checks.check("the environment seeds the simulated position", bool(from_env.get("ok", false)), str(from_env))
+	checks.check_eq("...including its accuracy", float(from_env.get("accuracy_m", 0.0)), 20.0)
+	OS.set_environment(DevConfig.GPS_ENV, "")
+	checks.check("no seed at all is a reason rather than a failure", not bool(DevConfig.debug_position().get("ok", false)))
+
+	OS.set_environment(DevConfig.NO_GPS_ENV, "1")
+	checks.check("the environment can ask for no fix", DevConfig.debug_no_fix())
+	OS.set_environment(DevConfig.NO_GPS_ENV, "")
+	checks.check("...and unset leaves the fix on", not DevConfig.debug_no_fix())
+
+	OS.set_environment(DevConfig.STEPS_ENV, "1200")
+	checks.check_eq("steps can be seeded too", DevConfig.debug_steps(), 1200)
+	OS.set_environment(DevConfig.STEPS_ENV, "")
+	checks.check_eq("...and unset steps stay unset", DevConfig.debug_steps(), -1)
+
+	OS.set_environment(DevConfig.HEADING_ENV, "400")
+	checks.check_eq("a heading is wrapped rather than refused", DevConfig.debug_heading(), 40.0)
+	OS.set_environment(DevConfig.HEADING_ENV, "")
+	checks.check("no heading given is not zero degrees", is_nan(DevConfig.debug_heading()))
+
+
+func _check_debug_aids_and_gates() -> void:
+	var house := TargetRegistry.get_target("custom_house")
+	checks.check("the position can be set by hand", Sensors.dev_set_position(
+		float(house["latitude"]), float(house["longitude"]), 0.0), Sensors.summary())
+	var reading := Sensors.current_location()
+	checks.check("the reading reports the position that was set",
+		bool(reading.get("ok", false)) and is_equal_approx(float(reading.get("latitude", 0.0)), float(house["latitude"])), str(reading))
+	checks.check_eq("...and the accuracy that was set", float(reading.get("accuracy_m", -1.0)), 0.0)
+	checks.check_eq("...from the simulated provider", String(reading.get("source", "")), "mock")
+	checks.check("standing on the place opens its gate", bool(Sensors.inside_radius("custom_house", 60.0).get("ok", false)))
+	checks.check("an out-of-range coordinate is refused", not Sensors.dev_set_position(180.0, 12.57, 0.0), Sensors.summary())
+
+	var moved := Sensors.dev_nudge(0.0, 300.0)
+	var walked := Sensors.distance_to_target("custom_house")
+	checks.check("walking 300 m east moves the phone 300 m", moved and absf(walked - 300.0) < 5.0, "got %f m" % walked)
+	var sharp := Sensors.inside_radius("custom_house", 60.0)
+	checks.check("and the gate is closed again", not bool(sharp.get("ok", false)), str(sharp))
+	checks.check_eq("...with the distance it measured", bool(sharp.get("available", false)), true)
+
+	# The widening a real phone needs: a 60 m clue indoors is not worth 300 m of certainty. The half
+	# of the reported accuracy is what the gate widens by, so the panel can prove which radius won.
+	var here := Sensors.current_location()
+	checks.check("the reported accuracy can be set", Sensors.dev_set_position(
+		float(here["latitude"]), float(here["longitude"]), 700.0))
+	var generous := Sensors.inside_radius("custom_house", 60.0)
+	checks.check("a 700 m accuracy widens a 60 m gate", bool(generous.get("ok", false)), str(generous))
+	checks.check_eq("...and says which radius it used", float(generous.get("effective_radius_m", 0.0)), 410.0)
+	var sharp_again := Sensors.current_location()
+	Sensors.dev_set_position(float(sharp_again["latitude"]), float(sharp_again["longitude"]), 0.0)
+
+	_check_debug_no_fix()
+	_check_debug_heading_and_steps()
+	_check_debug_saved_position()
+
+
+func _check_debug_no_fix() -> void:
+	checks.check("the simulated fix can be switched off", Sensors.dev_set_fix(false), Sensors.summary())
+	var starved := Sensors.inside_radius("custom_house", 60.0)
+	checks.check_eq("...so the gate is unmeasurable rather than merely false", bool(starved.get("available", false)), false)
+	checks.check("...and says why in words a screen can show", not String(starved.get("reason", "")).is_empty(), str(starved))
+
+	var gate: Dictionary = StoryConditions.evaluate(
+		{"inside_radius": {"target": "custom_house", "radius_m": 60.0}}, {})
+	var unavailable: PackedStringArray = gate.get("unavailable", PackedStringArray())
+	var unmet: PackedStringArray = gate.get("unmet", PackedStringArray())
+	checks.check("an unmeasurable gate lands in unavailable and not in unmet",
+		unavailable.size() == 1 and unmet.is_empty(), str(gate))
+	var stale := Sensors.current_location()
+	checks.check("the last good reading is not kept alive", not bool(stale.get("ok", false)), str(stale))
+
+	checks.check("and the fix comes back", Sensors.dev_set_fix(true))
+	var walked := Sensors.distance_to_target("custom_house")
+	checks.check("...at the place it was switched off at", walked > 250.0 and walked < 350.0, "got %f m" % walked)
+
+
+func _check_debug_heading_and_steps() -> void:
+	checks.check("the simulated compass can be turned to face the clue", Sensors.dev_face_target("custom_house"))
+	var facing := Sensors.relative_bearing("custom_house")
+	checks.check_eq("...so a device heading is available", bool(facing.get("has_device_heading", false)), true)
+	checks.check("...and the turn to face it is zero", absf(float(facing.get("turn_degrees", 999.0))) < 1.0, str(facing))
+	checks.check("an unknown place cannot be faced", not Sensors.dev_face_target("definitely_not_a_target"))
+
+	checks.check("a heading can be set directly", Sensors.dev_set_heading(90.0))
+	var heading := Sensors.heading()
+	checks.check_eq("...and read back", float(heading.get("degrees", -1.0)), 90.0)
+	var turned := Sensors.relative_bearing("custom_house")
+	checks.check("which is what a facing clue is measured against",
+		absf(float(turned.get("turn_degrees", 999.0))) > 1.0, str(turned))
+
+	checks.check("steps can be set", Sensors.dev_set_steps(4321))
+	checks.check_eq("...and read back", int(Sensors.steps().get("count", -1)), 4321)
+	checks.check("steps advance in whole presses",
+		Sensors.dev_advance_steps(100) and int(Sensors.steps().get("count", -1)) == 4421, str(Sensors.steps()))
+	checks.check("steps can be put back to zero",
+		Sensors.dev_set_steps(0) and int(Sensors.steps().get("count", -1)) == 0, str(Sensors.steps()))
+
+
+func _check_debug_saved_position() -> void:
+	var where := Sensors.current_location()
+	var saved: Dictionary = Sensors.dev_save_sim_config()
+	checks.check("the simulated position can be remembered", bool(saved.get("ok", false)), str(saved))
+	checks.check("...in the file the next run reads", FileAccess.file_exists("user://dev_sensors.json"), str(saved))
+
+	# A provider built the way a new run builds one is what proves the file is a starting position and
+	# not just a receipt: same coordinates, same reported accuracy.
+	var next_run := MockSensorProvider.new()
+	var starts_at := next_run.location()
+	checks.check("a new run starts at the remembered position",
+		bool(starts_at.get("ok", false))
+		and is_equal_approx(float(starts_at.get("latitude", 0.0)), float(where.get("latitude", 999.0)))
+		and is_equal_approx(float(starts_at.get("longitude", 0.0)), float(where.get("longitude", 999.0))),
+		str(starts_at))
+	checks.check_eq("...with the accuracy it had", float(starts_at.get("accuracy_m", -2.0)), float(where.get("accuracy_m", -1.0)))
+	var steps_next := next_run.steps()
+	checks.check_eq("...and the step count it had", int(steps_next.get("count", -1)), int(Sensors.steps().get("count", -2)))
+
+	var cleared: Dictionary = Sensors.dev_clear_sim_config()
+	checks.check("...and forgotten again",
+		bool(cleared.get("ok", false)) and not FileAccess.file_exists("user://dev_sensors.json"), str(cleared))
+	var nothing_to_clear: Dictionary = Sensors.dev_clear_sim_config()
+	checks.check("forgetting twice says there was nothing to forget", not bool(nothing_to_clear.get("ok", false)), str(nothing_to_clear))
+
+
+## The rule that keeps every aid above honest: on a device that answers GPS itself a dev aid returns
+## false, and a gate reports that it cannot be answered. This is the state a phone is in with the
+## simulated sensors switched off, which is why `-- --real-sensors` on a laptop proves something.
+func _check_debug_aids_refused_on_real_sensors() -> void:
+	Settings.set_value("use_mock_sensors", false)
+	checks.check("the simulated provider is gone when the setting is switched off", not Sensors.can_answer("gps"), Sensors.summary())
+	checks.check("no dev aid pretends to move it", not Sensors.dev_set_position(55.69065, 12.57221, 0.0), Sensors.summary())
+	checks.check("...not the nudging one", not Sensors.dev_nudge(10.0, 0.0))
+	checks.check("...not the teleport one", not Sensors.dev_teleport_to("custom_house"))
+	checks.check("...not the fix switch", not Sensors.dev_set_fix(true))
+	checks.check("...not the compass", not Sensors.dev_face_target("custom_house"))
+	var unanswerable := Sensors.inside_radius("custom_house", 60.0)
+	checks.check_eq("and a gate reports it cannot be answered at all", bool(unanswerable.get("available", false)), false)
+	checks.check("which is the state a step's authored fallback exists for",
+		not String(unanswerable.get("reason", "")).is_empty(), str(unanswerable))
+
+	Settings.set_value("use_mock_sensors", true)
+	checks.check("the simulated provider comes back when the setting does", Sensors.can_answer("gps"), Sensors.summary())
+	checks.check("and the dev aids answer again", Sensors.dev_teleport_to("custom_house"))
+	checks.check("so a gate can be measured again", bool(Sensors.inside_radius("custom_house", 60.0).get("ok", false)))

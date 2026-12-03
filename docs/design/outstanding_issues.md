@@ -32,10 +32,18 @@ behaviour separately - the headless checks do not prove a phone build works.
 (`GodotLocation`, `LocationPlugin`, `AndroidLocation`, `IOSLocation`) that no build in this repo
 provides. `-- --real-sensors` on a laptop proves only that the app degrades honestly.
 
+What has been closed since, and what it does not close: location gameplay is now playable and testable on
+a PC. `-- --gps lat,lon[,accuracy]`, `-- --heading`, `-- --steps` and `-- --no-gps` (with their
+`ESCAPE_TOURS_*` environment equivalents) seed the simulated provider, `GeoMath.destination_lat_lon()`
+moves it in metres rather than degrees, `game/play/debug_panel.gd` walks it and stands it at the places
+the loaded story names, and a failed reading now clears the cached position so a lost fix reaches the
+gate. `tools/run_checks.sh` asserts all of it. None of that is a phone: it proves the gate maths, the
+readouts and the fallback path, not a device's GPS.
+
 *Close it:* a Gradle-build export plugin implementing the three methods listed in
 `docs/sensors_and_permissions.md`, then a device test of the two behaviours that matter: a gate
 reading a teleported position immediately, and `inside_radius()` widening by half the reported
-accuracy. Until then no story claim about location gameplay is verified.
+accuracy. Until then no story claim about location gameplay is verified **on a phone**.
 
 ### OI-03 - the permission rationale is authored but never shown
 
@@ -210,11 +218,13 @@ screens (OI-23).
 ### OI-25 - the CI entry points exist but nothing calls them
 
 `tools/run_checks.sh` and `tools/net_smoke.sh` are exit-code driven and time-boxed, and there is no
-pipeline configuration in the repository (this working copy is not even a git repository).
+pipeline configuration in the repository. The repository itself now exists - `git init -b main` with a
+baseline commit of the verified batch, so a change is a diff and a regression can be found with `git bisect`
+- but it has no remote, so nothing runs the checks but whoever remembers to.
 
 *Close it:* a pipeline that runs `tools/run_checks.sh` on every change and `tools/net_smoke.sh` on any
 change under `net/`, with `$GODOT` pinned to the engine version the project is tested against
-(ADR-0010, ADR-0013).
+(ADR-0010, ADR-0013), and a remote the repository is pushed to so that pipeline has somewhere to run.
 
 ## Closed recently, so the history is not lost
 
