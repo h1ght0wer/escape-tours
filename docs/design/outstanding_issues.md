@@ -16,15 +16,18 @@ fills in when they want an idea worked through.
 
 ## Shipping blockers
 
-### OI-01 - no export presets for Android or iOS
+### OI-01 - Android debug builds exist; a phone has never run one, and iOS does not
 
-`export_presets.cfg` does not exist. Nothing has ever been built for a phone, so everything documented
-as "Android first, iOS second" is untested intent.
+The `Android` preset exists and `tools/build_android.sh` produces `build/android-debug.apk`
+(minSdk 24, targetSdk 36, package `app.escapetours`, versionCode 2 / versionName `0.2.0` from
+`application/config/version`, OI-13), gated on `tools/run_checks.sh` and signed with the debug
+keystore Godot generates; `apksigner verify --min-sdk-version 24` passes on v2+v3. What remains is
+everything that needs hardware: no phone has run the build, so "Android first" is still untested on
+a device, and iOS is still a plan (OI-04). The debug APK also carries `tests/` and `tools/`
+(OI-18) and is not release-signed.
 
-*Close it:* add both presets (GL Compatibility, handheld orientation already set), take their version
-from `application/config/version` (already published, OI-13) so a story's `min_app_version` means
-something on a phone, and make `tools/run_checks.sh` the pre-export gate. Track the exported build's
-behaviour separately - the headless checks do not prove a phone build works.
+*Close it:* `adb install -r build/android-debug.apk` on a device and the OI-21 matrix, then an iOS
+preset and a release signing path.
 
 ### OI-02 - real GPS has never been exercised
 

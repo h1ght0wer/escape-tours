@@ -217,13 +217,56 @@ catalog entry, or the app refuses it and says why (ADR-0014). A loose folder of 
 any web server - that is what `tools/download_smoke.sh` does with `tests/fixtures/remote/`. Art and
 audio need a `.pck`, which nothing can build yet (OI-27).
 
+## The Android debug APK
+
+```bash
+tools/build_android.sh
+```
+
+runs `tools/run_checks.sh` first and only then exports the `Android` preset headlessly to
+`build/android-debug.apk`, so an APK that fails lint never gets built. It needs, all user-local:
+JDK 17 at `$HOME/opt/jdk17` (a Temurin 17 tarball extracted there), the Android SDK at
+`$HOME/android-sdk` (platform-tools and build-tools; the export itself is the engine's exporter,
+not Gradle), and the 4.6.3.stable export templates installed under
+`$HOME/.local/share/godot/export_templates/`. Override any of them with `GODOT=`, `JAVA_HOME=`,
+`ANDROID_HOME=` or `APK=`.
+
+Two settings decide whether the export works at all, and both are committed:
+
+- `textures/vram_compression/import_etc2_astc=true` in `project.godot` `[rendering]`. Without it
+  the headless export aborts during texture import; with it the export completes.
+- `package/signed=true` in `export_presets.cfg`. With it false the export still succeeds and still
+  writes an APK - an unsigned one, which `apksigner verify` then refuses. That failure mode is
+  silent enough to cost an afternoon.
+
+The APK is signed with the debug keystore Godot creates on the first Android export,
+`$HOME/.local/share/godot/keystores/debug.keystore` (certificate DN `CN=Godot, OU=Godot Engine,
+O=Stichting Godot, C=NL`). It carries APK Signature Scheme v2 and v3. Verify it with:
+
+```bash
+apksigner verify --verbose --min-sdk-version 24 build/android-debug.apk
+```
+
+Pass `--min-sdk-version 24`: bare `apksigner verify` defaults to min-sdk 1 and judges the APK
+against the oldest Android, where the v1 JAR half is expected - this APK's v1 entries
+(`META-INF/ANDROIDD.SF/.RSA`) are present but do not verify, and at minSdk 24 the v2 scheme is the
+floor that matters. The badging is `app.escapetours`, versionCode 2, versionName `0.2.0`, minSdk
+24, targetSdk 36; the version is kept in sync with `application/config/version` per ADR-0015 (was
+OI-13).
+
+This is a debug build made on a laptop: it proves the export path and the signature, not a phone.
+Installing it needs a device and `adb install -r build/android-debug.apk`; what a real GPS answers
+is OI-02, and the lifecycle matrix is OI-21.
+
 ## Not built yet
 
 `docs/design/outstanding_issues.md` is the tracked list. The ones that affect running it locally:
 
-- Export presets for Android/iOS, and the Gradle-build plugin that provides real GPS (OI-01, OI-02;
-  see `docs/sensors_and_permissions.md` for what the wrapper expects - the explanation UI in front of
-  those prompts is built, that was OI-03).
+- A phone that has run the Android debug APK: the export builds and the signature verifies
+  (`tools/build_android.sh`, above), but nothing has been installed on a device yet (OI-01), and
+  real GPS on hardware is still the Gradle-build plugin question (OI-02; see
+  `docs/sensors_and_permissions.md` for what the wrapper expects - the explanation UI in front of
+  those prompts is built, that was OI-03). iOS remains a plan (OI-04).
 - A hosted relay: `services/` is an empty placeholder, so today the relay is the one you start
   yourself (OI-10).
 - A `.pck` story pack: the JSON download path is proven by `tools/download_smoke.sh`; nothing can
