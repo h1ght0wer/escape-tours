@@ -21,6 +21,20 @@ const SCENES: Dictionary = {
 	State.PERMISSIONS: "res://ui/screens/permissions.tscn",
 }
 
+## Forward transitions that form a hierarchy (OI-05): back from a child lands on the parent it was
+## opened from, which is what the Android back gesture means to a player. A transition that is not
+## listed here replaces the top of the stack as before; entering the menu always replaces the whole
+## stack, because the menu is the root that makes back a request to quit. The permission gate is
+## deliberately not a hierarchy step: it is a gate in front of a story, not a place a story hangs
+## from, so back from play still lands on whatever opened the story.
+const PUSH_FROM: Dictionary = {
+	State.MENU: [State.STORY_BROWSER, State.CREATE_GAME, State.JOIN_GAME, State.SETTINGS],
+	State.STORY_BROWSER: [State.PLAY],
+	State.CREATE_GAME: [State.LOBBY],
+	State.JOIN_GAME: [State.LOBBY],
+	State.LOBBY: [State.PLAY],
+}
+
 var state: int = State.BOOT
 var selected_story_id: String = ""
 var message: String = ""
@@ -66,8 +80,8 @@ func go(target: int, params: Dictionary = {}) -> Control:
 		if not params.has("selected_story_id") and not selected_story_id.is_empty():
 			params["selected_story_id"] = selected_story_id
 
+	var screen := _open_for(state, target, path, params)
 	state = target
-	var screen := Router.replace(path, params)
 	if screen == null:
 		state = State.ERROR
 		boot_error = Router.load_error
@@ -75,6 +89,16 @@ func go(target: int, params: Dictionary = {}) -> Control:
 			Router.replace(String(SCENES[State.ERROR]), {"message": Router.load_error})
 	return screen
 
+
+## Which router operation a transition gets: push when the target is a declared child of where the
+## player is standing, replace the whole stack when they are going home, replace the top otherwise.
+func _open_for(from: int, target: int, path: String, params: Dictionary) -> Control:
+	if target == State.MENU:
+		return Router.replace_all(path, params)
+	var children: Array = PUSH_FROM.get(from, [])
+	if children.has(target):
+		return Router.push(path, params)
+	return Router.replace(path, params)
 
 func enter_menu() -> Control:
 	Session.leave_play()

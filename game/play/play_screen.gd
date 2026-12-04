@@ -95,7 +95,8 @@ func build() -> void:
 
 ## Two presses to leave a story: the first says what is about to happen, the second leaves.
 ## A stray back gesture should not cost a group its place in the story, and the play screen is
-## the only screen with nothing to go back to - so it owns this decision.
+## the only screen that asks before leaving at all - it owns the confirmation and the save on
+## exit; App.handle_back() owns where leaving lands.
 func on_back_request() -> bool:
 	if not _back_confirmation:
 		_back_confirmation = true
@@ -103,8 +104,11 @@ func on_back_request() -> bool:
 		return true
 
 	_back_confirmation = false
-	App.enter_menu()
-	return true
+	# Leaving is a pop like any other: the screen that opened the story is the parent this returns
+	# to, and App.handle_back() unwinds to it (or to the menu, when there is no parent to pop to).
+	# The save on exit is Session.leave_play()'s, so it happens here rather than in enter_menu().
+	Session.leave_play()
+	return false
 
 
 func _build_gate_panel() -> void:
@@ -312,7 +316,13 @@ func _gate_open(gate: Dictionary, fallback_used: bool) -> bool:
 func _location_text(info: Dictionary) -> String:
 	if not bool(info.get("ok", false)):
 		return "Location: %s" % String(info.get("reason", "unavailable"))
+	# Providers report accuracy_m; only some ever fill accuracy_text, so derive the readable
+	# form when it is missing rather than showing "(±?)" next to a known accuracy.
+	var accuracy_text := String(info.get("accuracy_text", ""))
+	if accuracy_text.is_empty():
+		var accuracy := float(info.get("accuracy_m", -1.0))
+		accuracy_text = "%.0f m" % accuracy if accuracy >= 0.0 else "?"
 	return "Location: %s (±%s)" % [
 		String(info.get("source", "unknown")),
-		String(info.get("accuracy_text", "?")),
+		accuracy_text,
 	]

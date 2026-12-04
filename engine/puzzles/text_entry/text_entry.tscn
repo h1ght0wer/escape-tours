@@ -2,6 +2,6 @@
 
 [ext_resource type="Script" path="res://engine/puzzles/text_entry/text_entry.gd" id="1_text_entry"]
 
-[node name="TextEntry" type="Control"]
+[node name="TextEntry" type="VBoxContainer"]
 layout_mode = 0
 script = ExtResource("1_text_entry")

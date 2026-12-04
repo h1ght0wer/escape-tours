@@ -1,5 +1,5 @@
 class_name SensorDebugPanel
-extends Control
+extends VBoxContainer
 ## Developer-only panel that stands the simulated phone somewhere else, so location gameplay can be
 ## played by hand on a PC: no phone, no GPS plugin, no story change.
 ##

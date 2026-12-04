@@ -59,6 +59,10 @@ func _check_entries() -> void:
 		Catalog.is_downloadable("fixture_story"),
 		Catalog.entry_problem("fixture_story")
 	)
+	# A bundled story is not "installed" in the user:// sense, but it must still be playable -
+	# otherwise a fresh phone shows a dead story browser with a greyed-out Play button.
+	checks.check("the bundled story is playable without any download", Catalog.is_playable("harbour_windows"))
+	checks.check("a story this phone does not have is not playable yet", not Catalog.is_playable("fixture_story"))
 
 	var refusals := _refusals()
 

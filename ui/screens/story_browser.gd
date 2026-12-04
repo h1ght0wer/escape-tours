@@ -55,8 +55,9 @@ func _rebuild() -> void:
 func _add_entry(entry: Dictionary) -> void:
 	var story_id := String(entry.get("id", ""))
 	var installed := Catalog.is_installed(story_id)
+	var playable := Catalog.is_playable(story_id)
 	var manifest := Catalog.manifest_for(story_id)
-	var subtitle := _subtitle_for(entry, manifest, installed)
+	var subtitle := _subtitle_for(entry, manifest, installed or playable)
 
 	var card := UiStyle.card(Catalog.title_for(story_id), subtitle)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -68,11 +69,11 @@ func _add_entry(entry: Dictionary) -> void:
 
 	var play_button := UiStyle.button(tr("STORY_BROWSER_PLAY"))
 	play_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	play_button.disabled = not installed
+	play_button.disabled = not playable
 	play_button.pressed.connect(_on_play.bind(story_id))
 	row.add_child(play_button)
 
-	if not installed:
+	if not playable:
 		var install_button := UiStyle.quiet_button(tr("STORY_BROWSER_DOWNLOAD"))
 		# Disabled with a reason the entry actually failed on, rather than a button that would
 		# only fail after a tap (Catalog.entry_problem, ADR-0014).

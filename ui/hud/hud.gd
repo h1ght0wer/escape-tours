@@ -1,11 +1,14 @@
 class_name Hud
-extends Control
+extends VBoxContainer
 ## Always-visible strip during play: where you are in the story, who is with you, and
 ## whether the device can see the world.
 ##
 ## The location line matters more than it looks: it is how a group tells "the phone cannot
 ## confirm we are here" apart from "we are not there yet", which is the difference between
 ## a fallback prompt and a wrong clue.
+##
+## The root is a container, not a bare Control: a plain Control never lays out its children,
+## which left the panel at a collapsed rect and wrapped every label one character per line.
 
 var story_title: Label
 var chapter_label: Label

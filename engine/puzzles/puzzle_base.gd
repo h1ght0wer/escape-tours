@@ -1,5 +1,5 @@
 class_name PuzzleBase
-extends Control
+extends VBoxContainer
 ## Base for puzzle input UIs.
 ##
 ## A puzzle view never decides whether an answer is right - it collects an answer and

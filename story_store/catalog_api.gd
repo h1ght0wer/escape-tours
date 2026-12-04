@@ -178,6 +178,14 @@ func entry_for(story_id: String) -> Dictionary:
 func is_installed(story_id: String) -> bool:
 	return LocalStoryStore.is_installed(story_id) or StoryPack.is_mounted_usable(story_id)
 
+## True when this story can be started right now: it ships inside the app, or it is installed
+## on the device. A bundled story is not "installed" in the user:// sense, but refusing to play
+## it because of that would leave a fresh phone with a dead story browser.
+func is_playable(story_id: String) -> bool:
+	if is_installed(story_id):
+		return true
+	return bool(entry_for(story_id).get("bundled", false))
+
 
 ## "pck" or "files" for an entry, "" when it declares no source the downloader can use.
 func pack_kind_for(story_id: String) -> String:

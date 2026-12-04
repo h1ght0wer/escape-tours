@@ -177,8 +177,8 @@ func _check_navigation() -> void:
 	_expect_screen("story browser opens", "StoryBrowser")
 	App.open_settings()
 	_expect_screen("settings opens", "Settings")
-	# App.go() replaces the top of the stack, so the stack stays one deep by design: back from
-	# a sub-screen means "go home", and only the menu can ask the app to quit.
+	# The hierarchy in App.PUSH_FROM makes back from a child land on its parent. Settings is a child
+	# of the menu, so here the parent is the menu - and only the menu can ask the app to quit.
 	checks.check("back from a sub-screen goes home instead of quitting", App.handle_back(), Router.current_path())
 	_expect_screen("back landed on the menu", "MainMenu")
 
@@ -205,6 +205,10 @@ func _check_play_screen() -> void:
 		return
 
 	checks.check("play screen carries the HUD", screen.get("hud") is Hud, str(screen.get("hud")))
+	# The HUD root must be a container: a bare Control never lays out its children, which once
+	# collapsed the whole play strip to one character per line on the phone (OI-31).
+	checks.check("the HUD root is a container, so the strip lays out", screen.get("hud") is Container, str(screen.get("hud")))
+	checks.check("...and the puzzle host too", screen.get("puzzle_host") is Container, str(screen.get("puzzle_host")))
 	checks.check("play screen carries a puzzle host", screen.get("puzzle_host") is PuzzleHost, str(screen.get("puzzle_host")))
 	var objective := String(screen.get("objective_label").text)
 	checks.check("play screen shows the first step's text", not objective.is_empty(), objective)
@@ -215,8 +219,13 @@ func _check_play_screen() -> void:
 	checks.check("play explains what the second press will do", not play_feedback.is_empty(), play_feedback)
 	_expect_screen("play screen is still open after one back press", "PlayScreen")
 	checks.check("the second back press leaves the story", App.handle_back(), App.state_name())
-	_expect_screen("menu after leaving play", "MainMenu")
+	_expect_screen("leaving play lands on the screen that opened it", "Lobby")
 	checks.check("leaving a story mid-way saved it for resume", SaveStore.has_save(STORY_ID), str(SaveStore.saved_story_ids()))
+	# A real back stack: each press unwinds one level, and only the menu - the root - asks to quit.
+	checks.check("back from the lobby lands on the screen that opened it", App.handle_back(), App.state_name())
+	_expect_screen("join screen after the lobby", "JoinGame")
+	checks.check("back from the join screen lands on the menu", App.handle_back(), App.state_name())
+	_expect_screen("menu after unwinding the group screens", "MainMenu")
 	checks.check("back at the menu after play is a request to quit", not App.handle_back(), App.state_name())
 
 	# The on-screen Back button must run the same confirmation as the back gesture, otherwise a tap

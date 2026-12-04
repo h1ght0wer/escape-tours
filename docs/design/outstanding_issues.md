@@ -58,15 +58,6 @@ a `Capabilities` run on a device.
 
 ## Group play
 
-### OI-05 - navigation has no real back stack
-
-`App.go()` always calls `Router.replace()`, so the stack is one deep and back from any sub-screen
-lands on the menu (ADR-0006). A flow like create game -> story picker -> back should land on create
-game.
-
-*Close it:* use `Router.push()` for forward navigation where a hierarchy exists, and update the back
-expectations in `tests/ui_checks.gd`, which encode the current behaviour on purpose.
-
 ### OI-08 - the relay is plain `ws://` with a room code as its only gate
 
 `Settings.relay_url()` accepts any `ws://` address and membership is proven only by knowing the
@@ -192,6 +183,16 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
 (ADR-0010, ADR-0013), and a remote the repository is pushed to so that pipeline has somewhere to run.
 
 ## Closed recently, so the history is not lost
+
+- Navigation had no real back stack (OI-05): `App.go()` always replaced the top of the stack, so back from
+  any sub-screen landed on the menu (ADR-0006). `App.PUSH_FROM` now declares the forward transitions that
+  form a hierarchy - menu -> browser/create/join/settings, browser -> play, create/join -> lobby, lobby ->
+  play - and `App.go()` pushes a declared child, replaces the top for anything else, and replaces the whole
+  stack for the menu, which stays the root that makes back a request to quit. Leaving a story is a pop like
+  any other: `PlayScreen.on_back_request()` saves via `Session.leave_play()` and lets `App.handle_back()`
+  unwind to the screen that opened the story, so back from play now lands on the browser or lobby the story
+  was opened from instead of always the menu. `tests/ui_checks.gd::_check_navigation()` walks the hierarchy
+  and asserts each press lands on its parent.
 
 - A mounted story pack is provisional, and the app stops offering what it can no longer back (was OI-28):
   `StoryPack.record_mount()` is the mount half of `load_pack()` and refuses to remember a mount with no pack
@@ -392,7 +393,9 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
   room, a resumed save. It now paints from `Session.current_step_info()` (ADR-0005).
 - Leaving a story took one accidental back press, and the on-screen Back button left immediately while
   the gesture asked first. Both now run through `App.handle_back()` and both need two presses, saving on
-  the way out (ADR-0006).
+  the way out (ADR-0006). Verified on a phone 2026-12-04 via `adb input keyevent 4` and
+  `dumpsys window` focus checks: press 1 arms ("Press back again to leave the story"), press 2 leaves
+  the story and rewrites `saves/harbour_windows.json`, a third press from the menu exits the app.
 - Screen fade tweens called back into freed nodes at quit. `Router` tracks its tweens and kills them in
   `finish_fading()`, and fade callbacks take an instance id (ADR-0005).
 - `text_entry` rendered "turn left about 2%s" from a literal format string; the format is now a CSV row

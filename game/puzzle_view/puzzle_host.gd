@@ -1,5 +1,5 @@
 class_name PuzzleHost
-extends Control
+extends VBoxContainer
 ## Instantiates the puzzle view that PuzzleRegistry maps to a step's `puzzle.type`.
 ##
 ## The play screen never knows which puzzle type a step uses; it hands the step to this
