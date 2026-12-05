@@ -4,6 +4,12 @@ extends Node
 ##   godot --headless --path . res://net/server/server_boot.tscn -- --port 9000
 ##   tools/run_server.sh                # same thing, with the LAN hint printed
 ##
+## TLS (OI-08) is opt-in and fails closed: a certificate without a key, or either file
+## being unreadable, stops the relay with the reason instead of silently serving ws://.
+##
+##   godot --headless --path . res://net/server/server_boot.tscn -- \
+##       --port 9000 --tls-cert cert.pem --tls-key key.pem
+##
 ## The relay shares this project's engine code but no UI: net/server only uses
 ## net/shared plus engine-free helpers, so it can later be lifted into a dedicated server
 ## export or rewritten as a Node/Go service that speaks the same JSON protocol.
@@ -17,6 +23,15 @@ var rooms: RoomManager = null
 func _ready() -> void:
 	var port_text := DevConfig.flag("port")
 	var port := DEFAULT_PORT if port_text.is_empty() else int(port_text)
+
+	# TLS is opt-in and fails closed (OI-08): a half-configured certificate must not
+	# become a plain listener nobody asked for.
+	var tls := TlsSetup.server_options(DevConfig.tls_cert_path(), DevConfig.tls_key_path())
+	if not bool(tls["ok"]):
+		Log.error("Relay TLS configuration refused: %s" % String(tls["reason"]), "ServerBoot")
+		push_error(String(tls["reason"]))
+		get_tree().quit(1)
+		return
 
 	ws = WsServer.new()
 	ws.name = "WsServer"
@@ -32,12 +47,13 @@ func _ready() -> void:
 	ws.client_data.connect(rooms.handle_client)
 	ws.start_failed.connect(_on_start_failed)
 
-	if not ws.start(port):
+	if not ws.start(port, "*", tls["options"] as TLSOptions):
 		return
 
+	var scheme := "wss" if ws.using_tls else "ws"
 	print("escape-tours relay")
-	print("  ws://127.0.0.1:%d  (localhost)" % port)
-	print("  ws://<this machine's LAN address>:%d  (phones on the same wifi)" % port)
+	print("  %s://127.0.0.1:%d  (localhost)" % [scheme, port])
+	print("  %s://<this machine's LAN address>:%d  (phones on the same wifi)" % [scheme, port])
 	print("  Press Ctrl+C to stop.")
 	Log.info("Relay ready on port %d" % port, "ServerBoot")
 

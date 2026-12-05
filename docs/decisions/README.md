@@ -24,6 +24,7 @@ would make us revisit it.
 | [ADR-0016](ADR-0016-a-lost-connection-is-retried-and-the-room-is-asked-for-by-code.md) | A lost connection is retried on a bounded schedule, and the room is asked for by the code it remembers - never re-created by whoever happens to come back. |
 | [ADR-0017](ADR-0017-a-room-lives-as-long-as-its-members-and-a-relay-restart-is-not-a-save-system.md) | A room lives as long as its members: the relay keeps no room state on disk, and a relay restart is recovered by room code, not by a save. Amended: the phone that re-hosts a room seeds it from its own progress, so the step survives even though the relay still stores nothing. |
 | [ADR-0018](ADR-0018-a-permission-is-explained-before-it-is-asked.md) | A permission is explained before this phone is asked for it, once per story; a phone that already refused is not nagged, and Settings is where a refusal is found again. |
+| [ADR-0019](ADR-0019-a-check-with-a-listener-runs-it-in-its-own-process-and-dials-for-readiness.md) | A check with a listener runs it in its own process - one `MultiplayerAPI` holds one peer - and proves readiness by dialling through the production client, because headless `StreamPeerTCP` never leaves `STATUS_CONNECTING`. |
 
 Write a new ADR when a decision changes how a feature is built, not merely how it looks.
 Keep each one under a page and keep the code comments pointing at it.

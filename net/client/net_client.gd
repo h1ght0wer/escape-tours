@@ -90,8 +90,22 @@ func _dial(url: String = "") -> Error:
 	_loss_handled = false
 	_dial_elapsed = 0.0
 
+	# A wss:// target needs TLS options (OI-08): a trusted file to verify the server
+	# against, the system trust store when none was given, or the explicit insecure
+	# escape hatch. A trust file that cannot be loaded is a dial failure, not a reason
+	# to quietly continue without trust.
+	var tls_options: TLSOptions = null
+	if target.begins_with("wss://"):
+		var tls := TlsSetup.client_options(DevConfig.tls_trust_path(), DevConfig.tls_insecure())
+		if not bool(tls["ok"]):
+			connect_error = "TLS for %s is refused: %s" % [target, String(tls["reason"])]
+			Log.error(connect_error, "Net")
+			_handle_loss(connect_error)
+			return ERR_INVALID_PARAMETER
+		tls_options = tls["options"] as TLSOptions
+
 	peer = WebSocketMultiplayerPeer.new()
-	var error := peer.create_client(target)
+	var error := peer.create_client(target, tls_options)
 	if error != OK:
 		connect_error = "could not open a connection to %s (%s)" % [target, error_string(error)]
 		Log.error(connect_error, "Net")

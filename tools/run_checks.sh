@@ -23,7 +23,7 @@ echo "isolated profile: $XDG_DATA_HOME"
 echo "== import =="
 "$GODOT" --headless --path . --import || true
 
-for scene in res://tools/story_lint.tscn res://tools/schema_lint.tscn res://tests/engine_checks.tscn res://tests/relay_checks.tscn res://tests/ui_checks.tscn res://tests/l10n_checks.tscn; do
+for scene in res://tools/story_lint.tscn res://tools/schema_lint.tscn res://tests/engine_checks.tscn res://tests/relay_checks.tscn res://tests/tls_checks.tscn res://tests/ui_checks.tscn res://tests/l10n_checks.tscn; do
 	echo
 	echo "== $scene =="
 	# A scene whose script failed to load leaves Godot idling, so every check is time-boxed.

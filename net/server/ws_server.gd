@@ -15,15 +15,18 @@ signal client_data(peer_id: int, msg: Dictionary)
 var peer: WebSocketMultiplayerPeer = null
 var port: int = 0
 var running := false
+## True while the listener is serving wss:// (OI-08). TLS is opt-in: without options
+## the relay stays the plain ws:// listener it has always been.
+var using_tls := false
 
 var _signals_bound := false
 
 
-func start(p_port: int, bind_ipv4: String = "*") -> bool:
+func start(p_port: int, bind_ipv4: String = "*", tls_options: TLSOptions = null) -> bool:
 	port = p_port
 	peer = WebSocketMultiplayerPeer.new()
 
-	var error := peer.create_server(port, bind_ipv4)
+	var error := peer.create_server(port, bind_ipv4, tls_options)
 	if error != OK:
 		var text := "could not listen on port %d (%s)" % [port, error_string(error)]
 		Log.error(text, "WsServer")
@@ -34,8 +37,10 @@ func start(p_port: int, bind_ipv4: String = "*") -> bool:
 	_bind_signals()
 	multiplayer.multiplayer_peer = peer
 	running = true
+	using_tls = tls_options != null
 	listening.emit(port)
-	Log.info("Relay listening on ws://0.0.0.0:%d" % port, "WsServer")
+	var scheme := "wss" if using_tls else "ws"
+	Log.info("Relay listening on %s://0.0.0.0:%d" % [scheme, port], "WsServer")
 	return true
 
 

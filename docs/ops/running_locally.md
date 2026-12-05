@@ -21,6 +21,9 @@ godot --headless --path . --quit-after 900 -- --auto-play harbour_windows --auto
 | `--auto-play <story_id>` | Jump straight into a story. |
 | `--auto-join <CODE>` | Jump straight into a room. |
 | `--server ws://host:port` | Relay to use. Also `ESCAPE_TOURS_SERVER=...` or `user://dev_config.json`. |
+| `--tls-cert <file>` / `--tls-key <file>` | TLS for the relay (OI-08). Both or neither - a half-configured relay refuses to start rather than serve plaintext. Also `ESCAPE_TOURS_TLS_CERT` / `ESCAPE_TOURS_TLS_KEY`. |
+| `--tls-trust <file>` | What a `wss://` client trusts when verifying the relay: the CA, or the self-signed cert itself. Also `ESCAPE_TOURS_TLS_TRUST`. |
+| `--tls-insecure` | Skip certificate verification for a `wss://` relay - the LAN escape hatch for a self-signed cert. Also `ESCAPE_TOURS_TLS_INSECURE=1`. |
 | `--name <name>` | Name announced in a room. |
 | `--real-sensors` | Refuse simulated sensors. |
 | `--gps lat,lon[,accuracy]` | Stand the simulated phone at a coordinate (degrees, and metres of accuracy). Also `ESCAPE_TOURS_GPS=...` or `user://dev_sensors.json`. |
@@ -73,6 +76,23 @@ and OI-21.
 tools/run_server.sh                 # ws://0.0.0.0:9000
 PORT=9411 tools/run_server.sh
 ```
+
+The relay speaks plain `ws://` by default, which is what a private LAN needs (OI-08). TLS is opt-in
+and fails closed at both ends: the relay serves `wss://` only when it is given a certificate *and*
+a key, and refuses to start on half a configuration rather than quietly serving plaintext:
+
+```bash
+TLS_CERT=tests/fixtures/tls/server_cert.pem \
+TLS_KEY=tests/fixtures/tls/server_key.pem tools/run_server.sh   # wss://0.0.0.0:9000
+```
+
+A client that dials `wss://` decides what to trust: a trusted file holding the CA (or the
+self-signed cert itself) via `--tls-trust` / `ESCAPE_TOURS_TLS_TRUST`, the system trust store when
+no file is given, or the explicit `--tls-insecure` / `ESCAPE_TOURS_TLS_INSECURE=1` escape hatch that
+stops checking the certificate - the LAN workflow for a self-signed cert when no trusted file is at
+hand. `tests/tls_checks.tscn` proves all of it against a real relay child process; a check with a
+listener runs the listener in its own process, because one `MultiplayerAPI` holds one peer (ADR-0019).
+What changes when a relay is public is still OI-08: release defaults, per-room tokens, and this note.
 
 Then on the phone: **Settings -> Developer -> Relay address** (visible only in a dev build), or
 `--server ws://<address>:9000` on the command line. Find this machine's LAN address with:
@@ -133,11 +153,17 @@ deletes), so a CI run cannot leave a save, a setting or an installed story in yo
 5. `tests/relay_checks.tscn` - room lifecycle, host handover including a host that stops answering a
    request, late joiners, rate limits, who in the room cannot play the story, and the rule that answers
    never reach the relay.
-6. `tests/ui_checks.tscn` - every script compiles, every screen App can route to builds, navigation
+6. `tests/tls_checks.tscn` - the TLS transport half of OI-08, against a real relay child process: the
+   builders refuse a half-configured setup, the relay serves `wss://` and carries a whole room
+   handshake including a join refusal, a client that trusts nothing is refused against a self-signed
+   certificate (verification fails closed), the insecure escape hatch connects, and a half-configured
+   relay refuses to serve at all. Readiness is proven by dialling through the production client, not
+   by a TCP probe (ADR-0019).
+7. `tests/ui_checks.tscn` - every script compiles, every screen App can route to builds, navigation
    and the back gesture behave, the Create button works, every puzzle type produces an answer its
    story accepts, a refused story ends on a screen that offers what could fix it, and the play screen's
    debug sensor panel moves the position a gate measures without ever leaving the story.
-7. `tests/l10n_checks.tscn` - the CSV is imported, both locales resolve, and every `tr()` key in
+8. `tests/l10n_checks.tscn` - the CSV is imported, both locales resolve, and every `tr()` key in
    the code has an `en` and a `da` row.
 
 ```bash

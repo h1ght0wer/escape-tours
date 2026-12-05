@@ -63,6 +63,16 @@ a `Capabilities` run on a device.
 `Settings.relay_url()` accepts any `ws://` address and membership is proven only by knowing the
 six-character code. Fine on a private LAN (how it is used today), not on the public internet.
 
+The TLS transport half is now built and proven (`tests/tls_checks.gd`, run by `tools/run_checks.sh`):
+`net/shared/tls_setup.gd` builds the `TLSOptions` both ends need, the relay serves `wss://` when
+given `--tls-cert`/`--tls-key` (`TLS_CERT`/`TLS_KEY` for `tools/run_server.sh`) and refuses to start
+on half a configuration rather than quietly serving plaintext, and a client verifying a `wss://`
+server trusts a file (`--tls-trust` / `ESCAPE_TOURS_TLS_TRUST`), the system store, or the explicit
+`--tls-insecure` / `ESCAPE_TOURS_TLS_INSECURE` escape hatch. The checks run against a real relay
+child process and prove readiness by dialling through the production client (ADR-0019); a plain
+`ws://` setup needs none of it. What is still open is the policy half: whether release builds default
+to `wss://`, per-room tokens, and what changes when a relay is public.
+
 *Close it:* `wss://` by default in a release build, a per-room token issued to the host, and a note
 in `docs/ops/running_locally.md` about what changes when a relay is public.
 

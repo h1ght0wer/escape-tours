@@ -10,7 +10,7 @@ extends Node
 class RecordingServer extends WsServer:
 	var sent: Array[Dictionary] = []
 
-	func start(p_port: int, bind_ipv4: String = "*") -> bool:
+	func start(p_port: int, bind_ipv4: String = "*", tls_options: TLSOptions = null) -> bool:
 		# Deliberately never binds a port: these checks test relay logic, not transport.
 		return true
 

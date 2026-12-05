@@ -60,6 +60,66 @@ static func force_real_sensors() -> bool:
 	return has_flag("real-sensors")
 
 
+# --- TLS for the relay transport (OI-08) ------------------------------------------------------
+#
+# The relay speaks plain ws:// on a LAN, which is what it is used for. wss:// is opt-in from
+# both ends: the relay needs a certificate and a key, and a client that dials a wss:// address
+# decides what to trust. Nothing here is required for a ws:// setup to keep working.
+#
+#   godot --headless --path . res://net/server/server_boot.tscn -- \
+#       --port 9000 --tls-cert cert.pem --tls-key key.pem
+#   ESCAPE_TOURS_TLS_CERT=... ESCAPE_TOURS_TLS_KEY=... tools/run_server.sh
+#
+# Client side: a trusted file holds the CA (or the self-signed cert itself) to verify a wss://
+# server against; --tls-insecure is the LAN escape hatch for a self-signed cert when no trusted
+# file is at hand - it stops checking the common name, nothing more.
+
+const TLS_CERT_ENV := "ESCAPE_TOURS_TLS_CERT"
+const TLS_KEY_ENV := "ESCAPE_TOURS_TLS_KEY"
+const TLS_TRUST_ENV := "ESCAPE_TOURS_TLS_TRUST"
+const TLS_INSECURE_ENV := "ESCAPE_TOURS_TLS_INSECURE"
+
+
+## Path to the relay's certificate file, "" when unset. CLI wins over the environment.
+static func tls_cert_path() -> String:
+	var from_cli := flag("tls-cert")
+	return from_cli if not from_cli.is_empty() else OS.get_environment(TLS_CERT_ENV).strip_edges()
+
+
+## Path to the relay's private key file, "" when unset. CLI wins over the environment.
+static func tls_key_path() -> String:
+	var from_cli := flag("tls-key")
+	return from_cli if not from_cli.is_empty() else OS.get_environment(TLS_KEY_ENV).strip_edges()
+
+
+## Path to a file of trusted certificates a client verifies a wss:// server against,
+## "" when unset - then the system trust store is used.
+static func tls_trust_path() -> String:
+	var from_cli := flag("tls-trust")
+	return from_cli if not from_cli.is_empty() else OS.get_environment(TLS_TRUST_ENV).strip_edges()
+
+
+## The LAN escape hatch: connect to a wss:// server without verifying its certificate.
+static func tls_insecure() -> bool:
+	if has_flag("tls-insecure"):
+		return true
+	var from_env := OS.get_environment(TLS_INSECURE_ENV).strip_edges().to_lower()
+	return from_env == "1" or from_env == "true"
+
+
+## "off", or a one-word summary of what TLS is configured to do, for the status line.
+static func tls_summary() -> String:
+	if tls_insecure():
+		return "insecure (no certificate check)"
+	var cert := tls_cert_path()
+	var key := tls_key_path()
+	if cert.is_empty() and key.is_empty():
+		return "off"
+	if cert.is_empty() or key.is_empty():
+		return "incomplete (needs both a certificate and a key)"
+	return "on (cert + key configured)"
+
+
 # --- PC prototype debug inputs -------------------------------------------------
 #
 # Location gameplay is developed on a laptop, where there is no GPS at all, so the simulated
@@ -183,6 +243,7 @@ static func describe() -> String:
 		"server=%s" % server_url(),
 		"dev tools=%s" % ("on" if is_enabled() else "off"),
 		"real sensors only=%s" % ("yes" if force_real_sensors() else "no"),
+		"tls=%s" % tls_summary(),
 	]
 	# A seeded position belongs on the status line: the first thing a location test needs to know
 	# is that the phone it is looking at was put somewhere by a command line.
