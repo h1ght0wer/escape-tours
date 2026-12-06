@@ -1,0 +1,23 @@
+{
+  "ch1.brief": "Welcome to the network, sightseer. Your first stop is a metro entrance - the kind of place commuters rush through without looking up. Look up.",
+  "ch1.walk": "Walk to the metro entrance and stand under the sign. When the whole group is there, tap 'We are here'.",
+  "ch1.walk.manual": "Your phone cannot confirm the location right now. Confirm out loud that the whole group is standing at the metro entrance, then continue.",
+  "ch1.line.prompt": "Which line goes to the harbour?",
+  "ch1.line.ask": "Read the entrance sign: which line number is written beside the arrow pointing down the stairs?",
+  "ch1.line.manual": "No location fix: find the entrance sign together and read out the line number before you answer.",
+  "ch1.line.hint1": "The answer is a single digit, printed in large numbers on the sign.",
+  "ch1.line.hint2": "Look beside the arrow that points down to the platform.",
+  "ch1.line.win": "Right - line 2 goes straight to the water. Your ticket is valid.",
+  "ch1.line.wrong": "That line goes somewhere else. Read the sign again.",
+  "ch1.steps.prompt": "How many steps lead down to the platform?",
+  "ch1.steps.ask": "Count the steps on the staircase at the entrance. Count them all, including the ones you stand on first.",
+  "ch1.steps.hint1": "Count in tens, then count the rest - stairs are easier than they look.",
+  "ch1.steps.hint2": "There are more than ten. Count the first flight, then the second.",
+  "ch1.steps.win": "Twelve steps down. You could say you have been to the underground.",
+  "ch1.steps.wrong": "That is not the count on the staircase. Count again, slowly.",
+  "ch2.code.prompt": "What number is printed on the ticket?",
+  "ch2.code.clue": "Look at the ticket in your hand: the number printed on it is the answer.",
+  "ch2.code.win": "The gates open. Line 2 is waiting - enjoy the ride.",
+  "ch2.code.wrong": "The gate stays shut. Check the number printed on your ticket.",
+  "ch2.closing": "That is the last stop on your trail. Well done, sightseer - the city is yours."
+}

@@ -120,6 +120,37 @@ static func tls_summary() -> String:
 	return "on (cert + key configured)"
 
 
+# --- Monitoring endpoint (docs/ops/monitoring.md) ------------------------------------------
+#
+# The relay can serve a read-only HTTP page next to its WebSocket listener: live games and
+# client-reported error counts. ESCAPE_TOURS_MONITOR_PORT=0 disables it; a non-empty
+# ESCAPE_TOURS_MONITOR_TOKEN puts `Authorization: Bearer <token>` in front of it.
+
+const MONITOR_PORT_ENV := "ESCAPE_TOURS_MONITOR_PORT"
+const MONITOR_TOKEN_ENV := "ESCAPE_TOURS_MONITOR_TOKEN"
+const DEFAULT_MONITOR_PORT := 9001
+
+
+## Port for the relay's monitoring endpoint; 0 disables it. CLI wins over the environment.
+static func monitor_port() -> int:
+	var from_cli := flag("monitor-port")
+	if from_cli.is_valid_int():
+		return maxi(0, int(from_cli))
+	var from_env := OS.get_environment(MONITOR_PORT_ENV).strip_edges()
+	if from_env.is_valid_int():
+		return maxi(0, int(from_env))
+	return DEFAULT_MONITOR_PORT
+
+
+## Bearer token the monitoring endpoint requires, "" when unset - then it is open on the LAN,
+## the same way the relay itself is. CLI wins over the environment.
+static func monitor_token() -> String:
+	var from_cli := flag("monitor-token")
+	if not from_cli.is_empty():
+		return from_cli
+	return OS.get_environment(MONITOR_TOKEN_ENV).strip_edges()
+
+
 # --- PC prototype debug inputs -------------------------------------------------
 #
 # Location gameplay is developed on a laptop, where there is no GPS at all, so the simulated

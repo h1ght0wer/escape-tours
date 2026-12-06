@@ -20,6 +20,11 @@ const PING_INTERVAL := 5.0
 ## A dial that never completes is a failed dial. `create_client` can sit in CONNECTING when nothing
 ## answers, and a client that sits there is not retrying - it is waiting politely.
 const CONNECT_TIMEOUT_SECONDS := 8.0
+## A connected socket that stops delivering is a loss, not a live connection: the relay evicts a
+## silent member after MEMBER_TIMEOUT_S (30 s), so three missed ping/pong rounds declare the socket
+## dead before the server does. Without this, a half-open socket (Wi-Fi roaming, NAT expiry, suspend)
+## leaves the UI saying "connected" while the room has already moved on (code review, June 2026).
+const IDLE_TIMEOUT_SECONDS := PING_INTERVAL * 3.0
 
 signal opened(info: Dictionary)
 signal closed(reason: String)
@@ -34,12 +39,19 @@ var connect_error: String = ""
 ## True while this app wants to be in a room. SessionClient sets it when it asks for one and clears it
 ## on a deliberate leave - the transport must not second-guess a player who chose to leave (OI-07).
 var keep_room_alive := false
+
+## Whether problems logged at ERROR level are offered to the relay as `client_error` messages
+## (docs/ops/monitoring.md). On by default: a phone that sees an error is the cheapest witness,
+## and the relay's guard rate-limits what one peer can send.
+var report_errors_to_relay := true
 var policy: ReconnectPolicy = ReconnectPolicy.new()
 
 var _signals_bound := false
 var _ping_accumulator := 0.0
 var _reconnect_wait := 0.0
 var _dial_elapsed := 0.0
+## Monotonic timestamp of the last byte heard from the relay, for the idle watchdog (IDLE_TIMEOUT_SECONDS).
+var _last_heard_usec := 0
 ## Guards a teardown that emits `server_disconnected` again, which would otherwise count a second retry
 ## for a loss that is already being handled.
 var _loss_handled := false
@@ -151,6 +163,28 @@ func send(type: String, payload: Dictionary = {}) -> Error:
 	return multiplayer.send_bytes(bytes, 1, MultiplayerPeer.TRANSFER_MODE_RELIABLE, 0)
 
 
+## Offers a problem this phone saw to the relay, so the monitoring endpoint can count what players
+## are hitting (docs/ops/monitoring.md). Deliberately silent when there is nothing to report: an
+## error log must never become the reason a connection fails.
+func report_error(message: String, context: String = "", stage: String = "client") -> void:
+	if not report_errors_to_relay or not is_connected_to_server():
+		return
+	send(NetMsg.TYPE_CLIENT_ERROR, {
+		"message": NetMsg.trim_reason(message),
+		"context": context,
+		"stage": stage,
+		"version": AppVersion.current(),
+	})
+
+
+func _ready() -> void:
+	Log.error_logged.connect(_on_local_error_logged)
+
+
+func _on_local_error_logged(message: String, context: String) -> void:
+	report_error(message, context)
+
+
 func my_transport_id() -> int:
 	return multiplayer.get_unique_id() if multiplayer.multiplayer_peer != null else 0
 
@@ -170,6 +204,13 @@ func _process(delta: float) -> void:
 		return
 
 	if not is_connected_to_server():
+		return
+	# Idle watchdog (code review, June 2026): monotonic time, so a clock change between here and
+	# the relay cannot mask a dead socket. The server evicts silent members after 30 s; declaring
+	# the loss three ping rounds in lets the reconnect policy start before the room moves on without
+	# this phone.
+	if _last_heard_usec > 0 and Time.get_ticks_usec() - _last_heard_usec >= int(IDLE_TIMEOUT_SECONDS * 1_000_000.0):
+		_handle_loss("relay %s sent nothing for %ds" % [server_url, int(IDLE_TIMEOUT_SECONDS)])
 		return
 	_ping_accumulator += delta
 	if _ping_accumulator < PING_INTERVAL:
@@ -233,6 +274,7 @@ func _on_connected_to_server() -> void:
 	_reconnect_wait = 0.0
 	_dial_elapsed = 0.0
 	_loss_handled = false
+	_last_heard_usec = Time.get_ticks_usec()
 	if retried:
 		Log.info("Net: connected to relay %s after %s" % [server_url, policy.describe()], "Net")
 	else:
@@ -254,6 +296,9 @@ func _on_server_disconnected() -> void:
 
 
 func _on_data_received(sender_id: int, data: PackedByteArray) -> void:
+	# Any byte from the relay - including the PONGs dropped below - is proof the socket is
+	# alive; this is what the idle watchdog in _process() measures against.
+	_last_heard_usec = Time.get_ticks_usec()
 	var msg := NetMsg.decode(data)
 	if msg.is_empty():
 		Log.warn("Net: dropped malformed message from peer %d (%d bytes)" % [sender_id, data.size()], "Net")

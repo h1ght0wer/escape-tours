@@ -17,6 +17,7 @@ SETTINGS_DEV,Developer,Udvikler
 SETTINGS_RELAY,Relay address,Serveradresse
 SETTINGS_RELAY_IN_USE,In use,I brug
 SETTINGS_RELAY_DONE,Relay address saved,Serveradresse gemt
+SETTINGS_VERBOSE_DEBUG,Verbose debug logging,Detaljeret debuglogging
 COMMON_BACK,Back,Tilbage
 COMMON_CONTINUE,Continue,Fortsæt
 COMMON_CONFIRM,We are here,Vi er her

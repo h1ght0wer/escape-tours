@@ -1,0 +1,16 @@
+# Build context for services/ops/docker/Dockerfile: the relay runs the project
+# in place, so everything the engine needs must ship - but not the history or
+# local build droppings.
+.git
+.gitattributes
+.editorconfig
+.godot
+build
+tmp
+ios
+*.zip
+*.tpz
+dl_ct.log
+dl_tpl.log
+test_group_play.sh
+services/ops/docker/Dockerfile

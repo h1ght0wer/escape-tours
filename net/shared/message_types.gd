@@ -42,6 +42,11 @@ const TYPE_FALLBACK_CONFIRMED := "fallback_confirmed"
 const TYPE_ADVANCE_REQUEST := "advance_requested"
 const TYPE_STORY_UNAVAILABLE := "story_unavailable"
 const TYPE_ERROR := "error"
+const TYPE_CLIENT_ERROR := "client_error"
+## Verbose debug events (net/debug/debug_logger.gd): a click and a log line, shipped to the
+## relay while a developer has verbose logging switched on. Never relayed to the room.
+const TYPE_DEBUG_CLICK := "debug_click"
+const TYPE_DEBUG_LOG := "debug_log"
 const TYPE_PING := "ping"
 const TYPE_PONG := "pong"
 
@@ -49,7 +54,8 @@ const TYPE_PONG := "pong"
 const CLIENT_TYPES: Array[String] = [
 	TYPE_CREATE, TYPE_JOIN, TYPE_LEAVE, TYPE_GAME_STARTED, TYPE_STEP_ADVANCED,
 	TYPE_STEP_SOLVED, TYPE_STEP_FAILED, TYPE_HINT_USED, TYPE_FALLBACK_CONFIRMED,
-	TYPE_ADVANCE_REQUEST, TYPE_STORY_UNAVAILABLE, TYPE_PING,
+	TYPE_ADVANCE_REQUEST, TYPE_STORY_UNAVAILABLE, TYPE_CLIENT_ERROR, TYPE_PING,
+	TYPE_DEBUG_CLICK, TYPE_DEBUG_LOG,
 ]
 
 ## Types the relay broadcasts to the rest of the room.
@@ -81,6 +87,13 @@ const RELAY_PAYLOAD_KEYS: Dictionary = {
 	TYPE_FALLBACK_CONFIRMED: ["story_id", "step_id", "by"],
 	TYPE_ADVANCE_REQUEST: ["story_id", "step_id", "by"],
 	TYPE_STORY_UNAVAILABLE: ["story_id", "reason", "by"],
+	# A client-reported error is diagnostic material, not gameplay: the relay counts it for the
+	# monitoring endpoint (docs/ops/monitoring.md) and never fans it out to the room.
+	TYPE_CLIENT_ERROR: ["message", "context", "stage", "version"],
+	# Verbose debug events are the same kind of material, and the relay keeps them the same
+	# bounded way: only these keys survive, so a client cannot ship a big blob to the relay.
+	TYPE_DEBUG_CLICK: ["name", "path", "version"],
+	TYPE_DEBUG_LOG: ["level", "message", "context", "version"],
 }
 
 ## Never relayed anywhere, at any depth. Answers are checked on the phones, so a packet

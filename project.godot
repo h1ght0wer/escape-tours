@@ -32,6 +32,7 @@ Net="*res://net/client/net_client.gd"
 Catalog="*res://story_store/catalog_api.gd"
 Session="*res://main/game_session.gd"
 Router="*res://main/router.gd"
+DebugLogger="*res://net/debug/debug_logger.gd"
 App="*res://main/app_state.gd"
 
 [display]

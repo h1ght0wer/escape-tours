@@ -1,0 +1,59 @@
+# The test half of CI: every push to main and every pull request runs
+# tools/run_checks.sh - the project's single check entry point (ADR-0010):
+# story lint, schema lint, engine, relay, TLS, UI and localisation suites,
+# all headless. The engine binary is downloaded pinned and checksum-verified
+# here (the same digest the relay Dockerfile pins), so a swapped or corrupt
+# engine fails the run instead of quietly changing what the checks see.
+#
+# release.yml calls this workflow (workflow_call) so a tagged commit is gated
+# on the same suites before anything is published.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Bump together with services/ops/docker/Dockerfile and release.yml when the
+  # engine is upgraded; the sha256 is the GitHub release digest of the zip.
+  GODOT_VERSION: 4.6.3-stable
+  GODOT_SHA256: d0bc2113065e481c9c2c2b37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the pinned Godot binary
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA256 }}
+
+      - name: Install the pinned Godot binary
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          echo "${GODOT_SHA256}  /tmp/godot.zip" | sha256sum -c -
+          unzip -j /tmp/godot.zip "Godot_v${GODOT_VERSION}_linux.x86_64" -d /tmp/
+          install -m 0755 "/tmp/Godot_v${GODOT_VERSION}_linux.x86_64" /usr/local/bin/godot
+          rm -f /tmp/godot.zip "/tmp/Godot_v${GODOT_VERSION}_linux.x86_64"
+
+      - name: Run every headless check suite
+        # run_checks.sh resolves GODOT=${GODOT:-godot}; /usr/local/bin is on PATH.
+        run: tools/run_checks.sh

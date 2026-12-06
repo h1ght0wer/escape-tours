@@ -16,6 +16,15 @@ extends Node
 
 enum Level { DEBUG, INFO, WARN, ERROR }
 
+## Emitted on every error() so a connected phone can offer its problems back to the relay
+## (net/client/net_client.gd -> client_error -> docs/ops/monitoring.md).
+signal error_logged(message: String, context: String)
+
+## Emitted on every line that clears the threshold, so the verbose debug pipeline
+## (net/debug/debug_logger.gd) can ship the app's own log to the relay while a developer has
+## verbose logging switched on. Silent while the setting is off: the pipeline is the only listener.
+signal logged(level: int, message: String, context: String)
+
 const MAX_ENTRIES := 400
 const LOG_DIR := "user://logs"
 const LOG_FILE := "user://logs/latest.log"
@@ -72,6 +81,9 @@ func error(message: String, context: String = "") -> void:
 	# An error is the line a later reader wants, and it is often the last one written. Flushing here is
 	# what keeps a crash that follows it from taking the reason with it (OI-20).
 	flush_to_run_log()
+	# The reporting path: emitted after the flush, so the local witness exists even if a listener
+	# misbehaves, and the line is durable before anyone reacts to it.
+	error_logged.emit(message, context)
 
 
 func set_threshold(new_threshold: int) -> void:
@@ -223,6 +235,9 @@ func _log(level: int, message: String, context: String) -> void:
 		print("%s: %s" % [prefix, message])
 	else:
 		print("%s: %s: %s" % [prefix, context, message])
+
+	# After the local witness exists, so a listener that misbehaves cannot lose the line.
+	logged.emit(level, message, context)
 
 
 func _level_name(level: int) -> String:

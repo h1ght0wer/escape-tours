@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "id": "metro_sightseeing",
+  "title": {
+    "en": "Metro Sightseeing"
+  },
+  "min_app_version": "0.1.0",
+  "entry": "brief",
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": {
+        "en": "The Platform"
+      },
+      "steps": [
+        {
+          "id": "brief",
+          "kind": "narrative",
+          "text_id": "ch1.brief",
+          "actions": [
+            {
+              "kind": "set_flag",
+              "flag": "briefed",
+              "value": true
+            }
+          ],
+          "next": "walk_entrance"
+        },
+        {
+          "id": "walk_entrance",
+          "kind": "confirm",
+          "text_id": "ch1.walk",
+          "requires": {
+            "inside_radius": {
+              "target": "metro_entrance",
+              "radius_m": 50
+            }
+          },
+          "fallback": {
+            "mode": "manual_confirm",
+            "text_id": "ch1.walk.manual"
+          },
+          "next": "line_number"
+        },
+        {
+          "id": "line_number",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "text_entry",
+            "prompt_id": "ch1.line.prompt"
+          },
+          "clue": {
+            "kind": "physical",
+            "target": "metro_entrance",
+            "ask_id": "ch1.line.ask"
+          },
+          "requires": {
+            "inside_radius": {
+              "target": "metro_entrance",
+              "radius_m": 50
+            }
+          },
+          "fallback": {
+            "mode": "manual_confirm",
+            "text_id": "ch1.line.manual"
+          },
+          "hints": [
+            {
+              "after_s": 60,
+              "text_id": "ch1.line.hint1"
+            },
+            {
+              "after_s": 180,
+              "text_id": "ch1.line.hint2"
+            }
+          ],
+          "verify": {
+            "method": "equals",
+            "expected": "2",
+            "case_insensitive": true
+          },
+          "success": {
+            "flags": {
+              "ticket_validated": true
+            },
+            "items": [
+              "paper_ticket"
+            ],
+            "text_id": "ch1.line.win",
+            "next": "count_steps"
+          },
+          "fail": {
+            "text_id": "ch1.line.wrong",
+            "next": "line_number"
+          }
+        },
+        {
+          "id": "count_steps",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "count_entry",
+            "prompt_id": "ch1.steps.prompt"
+          },
+          "clue": {
+            "kind": "physical",
+            "target": "metro_entrance",
+            "ask_id": "ch1.steps.ask"
+          },
+          "requires": {
+            "flags": {
+              "ticket_validated": true
+            },
+            "items": [
+              "paper_ticket"
+            ]
+          },
+          "hints": [
+            {
+              "after_s": 60,
+              "text_id": "ch1.steps.hint1"
+            },
+            {
+              "after_s": 180,
+              "text_id": "ch1.steps.hint2"
+            }
+          ],
+          "verify": {
+            "method": "count",
+            "expected": 12
+          },
+          "success": {
+            "flags": {
+              "steps_counted": true
+            },
+            "text_id": "ch1.steps.win",
+            "next": "platform_code"
+          },
+          "fail": {
+            "text_id": "ch1.steps.wrong",
+            "next": "count_steps"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch2",
+      "title": {
+        "en": "The Ticket"
+      },
+      "steps": [
+        {
+          "id": "platform_code",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "text_entry",
+            "prompt_id": "ch2.code.prompt"
+          },
+          "clue": {
+            "kind": "on_site",
+            "target": "metro_entrance",
+            "note_id": "ch2.code.clue"
+          },
+          "requires": {
+            "flags": {
+              "steps_counted": true
+            }
+          },
+          "verify": {
+            "method": "equals",
+            "expected": "2",
+            "case_insensitive": true
+          },
+          "success": {
+            "text_id": "ch2.code.win",
+            "next": "closing"
+          },
+          "fail": {
+            "text_id": "ch2.code.wrong",
+            "next": "platform_code"
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "narrative",
+          "text_id": "ch2.closing",
+          "next": "end"
+        }
+      ]
+    }
+  ]
+}

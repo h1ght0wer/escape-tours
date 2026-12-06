@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "story_id": "freshers_trail",
+  "version": 1,
+  "min_app_version": "0.1.0",
+  "locales": ["en"],
+  "players": { "min": 2, "max": 8 },
+  "difficulty": "medium",
+  "duration_min": 45,
+  "required_sensors": ["gps"],
+  "required_permissions": ["location"],
+  "fallbacks_allowed": true,
+  "targets_used": ["campus_gate"],
+  "notes": "A freshers-orientation quiz trail around a campus gate. GPS gates have manual_confirm fallbacks, so the story is playable on devices without location access."
+}

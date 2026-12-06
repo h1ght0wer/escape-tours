@@ -1,0 +1,45 @@
+# Desktop test rig for the server part: the relay, plus an optional static
+# catalog server so the app's download path (ADR-0014) can be tested against a
+# hosted catalog too.
+#
+#   docker compose -f services/ops/docker/docker-compose.yml up --build
+#
+# Relay:  ws://127.0.0.1:9000        (phones: Settings -> Developer -> Relay address)
+# Monitor: http://127.0.0.1:9001/     (live games + client error counts; MONITOR_PORT=0 disables)
+# Catalog: http://127.0.0.1:8087/catalog.json   (--catalog flag / ESCAPE_TOURS_CATALOG)
+#
+# The relay writes nothing (ADR-0017), so no volumes are mounted for it; a
+# restart is a "restart the room, not the game".
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: services/ops/docker/Dockerfile
+    image: escape-tours-relay:local
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      PORT: "9000"
+      # Read-only monitoring endpoint (docs/ops/monitoring.md); 0 disables it.
+      MONITOR_PORT: "9001"
+      # Optional bearer token for the monitor; empty means no auth on the LAN.
+      # ESCAPE_TOURS_MONITOR_TOKEN: "change-me"
+      # TLS is opt-in and fails closed (OI-08). To serve wss://, mount a cert
+      # and key and set both variables:
+      # ESCAPE_TOURS_TLS_CERT: /certs/server_cert.pem
+      # ESCAPE_TOURS_TLS_KEY: /certs/server_key.pem
+    restart: unless-stopped
+
+  # Optional: serves tests/fixtures/remote/ the same way tools/download_smoke.sh
+  # does, so a desktop run can fetch a hosted catalog and install a story pack.
+  catalog:
+    image: python:3.12-slim
+    command: ["python3", "-m", "http.server", "8087", "--bind", "0.0.0.0", "--directory", "/fixtures"]
+    ports:
+      - "8087:8087"
+    volumes:
+      - ../../tests/fixtures/remote:/fixtures:ro
+    restart: unless-stopped
+    profiles:
+      - catalog

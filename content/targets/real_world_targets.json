@@ -25,6 +25,22 @@
       "radius_m": 45,
       "meeting_point": "The gabled warehouse door",
       "hint": "The number above the door is part of the combination"
+    },
+    "metro_entrance": {
+      "label": "The Metro Entrance",
+      "latitude": 55.6867,
+      "longitude": 12.5701,
+      "radius_m": 50,
+      "meeting_point": "Under the entrance sign, beside the stairs going down",
+      "hint": "Read the platform number on the sign and the number of the line beside it"
+    },
+    "campus_gate": {
+      "label": "The Campus Gate",
+      "latitude": 55.6935,
+      "longitude": 12.5682,
+      "radius_m": 50,
+      "meeting_point": "The iron gate with the notice board beside it",
+      "hint": "Count the notices pinned to the board and read the one that starts with 'Welcome'"
     }
   }
 }

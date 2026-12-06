@@ -17,6 +17,36 @@
       "targets_used": ["custom_house", "harbour_clock"],
       "checksum_sha256": "",
       "url": ""
+    },
+    {
+      "id": "metro_sightseeing",
+      "title": "Metro Sightseeing",
+      "version": 1,
+      "schema_version": 1,
+      "bundled": true,
+      "difficulty": "easy",
+      "duration_min": 30,
+      "players": { "min": 1, "max": 6 },
+      "locales": ["en"],
+      "required_sensors": ["gps"],
+      "targets_used": ["metro_entrance"],
+      "checksum_sha256": "",
+      "url": ""
+    },
+    {
+      "id": "freshers_trail",
+      "title": "The Freshers' Trail",
+      "version": 1,
+      "schema_version": 1,
+      "bundled": true,
+      "difficulty": "medium",
+      "duration_min": 45,
+      "players": { "min": 2, "max": 8 },
+      "locales": ["en"],
+      "required_sensors": ["gps"],
+      "targets_used": ["campus_gate"],
+      "checksum_sha256": "",
+      "url": ""
     }
   ]
 }

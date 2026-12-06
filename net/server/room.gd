@@ -21,6 +21,12 @@ var last_cursor_at: float = 0.0
 var pending_request: Dictionary = {}
 var last_handover_at: float = 0.0
 
+## Client-reported errors (`client_error`, docs/ops/monitoring.md): how many of this room's members
+## have logged problems since the room was created, and the newest one as sent. The relay never
+## fans these out to the room - they are diagnostics for the monitoring endpoint, not gameplay.
+var client_errors := 0
+var last_client_error: Dictionary = {}
+
 
 func setup(p_code: String, p_story_id: String, p_ws: WsServer, p_guard: RelayGuard) -> void:
 	code = p_code
@@ -196,6 +202,33 @@ func idle_seconds() -> float:
 
 func describe() -> String:
 	return snapshot.describe() if snapshot != null else "room %s (no snapshot)" % code
+
+
+## Counts a problem a member's phone reported (TYPE_CLIENT_ERROR). Bounded by the relay's own
+## rate guard (guard.gd); the payload is kept as sent, minus whatever the transport refused.
+func note_client_error(payload: Dictionary) -> void:
+	client_errors += 1
+	last_client_error = {
+		"message": NetMsg.trim_reason(String(payload.get("message", ""))),
+		"context": String(payload.get("context", "")),
+		"stage": String(payload.get("stage", "")),
+		"version": String(payload.get("version", "")),
+		"at": Time.get_unix_time_from_system(),
+	}
+
+
+## What the monitoring endpoint shows for this room (docs/ops/monitoring.md).
+func monitor_payload() -> Dictionary:
+	return {
+		"code": code,
+		"members": member_count(),
+		"started": snapshot.started if snapshot != null else false,
+		"host": snapshot.host_peer_id if snapshot != null else 0,
+		"created_at": created_at,
+		"idle_seconds": idle_seconds(),
+		"client_errors": client_errors,
+		"last_client_error": last_client_error,
+	}
 
 
 ## Host hand-off: earliest remaining member by join time keeps the lobby/host role.

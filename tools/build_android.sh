@@ -33,9 +33,14 @@ if [ ! -d "$ANDROID_HOME/build-tools" ]; then
 fi
 
 # Gate: the same headless checks CI runs. An APK that fails lint is not an APK we ship to a phone.
-if ! tools/run_checks.sh; then
-	echo "headless checks failed; not building" >&2
-	exit 1
+# SKIP_CHECKS=1 skips the gate - the CI release workflow (.github/workflows/release.yml)
+# runs the suite in its own job first and must not pay for it twice. Local runs
+# should leave the default alone.
+if [ "${SKIP_CHECKS:-0}" != "1" ]; then
+	if ! tools/run_checks.sh; then
+		echo "headless checks failed; not building" >&2
+		exit 1
+	fi
 fi
 
 mkdir -p "$(dirname "$APK")"

@@ -33,7 +33,7 @@ func build() -> void:
 	if code.is_empty():
 		# A code the app already knows - the room this phone was told to go back to - arrives prefilled,
 		# because this screen is where a player types one in at all (ADR-0016, OI-31).
-		code = RoomCode.normalize(String(params.get("code", "")))
+		code = RoomCode.filter_typed(String(params.get("code", "")))
 	if not code.is_empty():
 		code_field.text = code
 
@@ -43,10 +43,17 @@ func build() -> void:
 
 
 func _on_code_changed(text: String) -> void:
-	# Codes are case-insensitive on the relay, so normalise while typing.
-	var normalized := RoomCode.normalize(text)
-	if normalized != text:
-		code_field.text = normalized
+	# Codes are case-insensitive on the relay, so tidy while typing. Per character, not
+	# all-or-nothing: a stray character is dropped where it was typed and the rest of the
+	# code survives (code review, June 2026: normalize() returns "" for any input with one
+	# character outside the alphabet, and assigning that back wiped the field on every
+	# keystroke). Joining still validates strictly - RoomCode.is_valid() in _on_join_pressed.
+	var filtered := RoomCode.filter_typed(text)
+	if filtered != text:
+		var removed := text.length() - filtered.length()
+		var caret := code_field.caret_column
+		code_field.text = filtered
+		code_field.caret_column = clampi(caret - removed, 0, filtered.length())
 
 
 func _on_join_pressed() -> void:

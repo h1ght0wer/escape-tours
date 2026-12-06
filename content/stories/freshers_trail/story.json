@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "id": "freshers_trail",
+  "title": {
+    "en": "The Freshers' Trail"
+  },
+  "min_app_version": "0.1.0",
+  "entry": "brief",
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": {
+        "en": "The Gate"
+      },
+      "steps": [
+        {
+          "id": "brief",
+          "kind": "narrative",
+          "text_id": "ch1.brief",
+          "actions": [
+            {
+              "kind": "set_flag",
+              "flag": "briefed",
+              "value": true
+            }
+          ],
+          "next": "walk_gate"
+        },
+        {
+          "id": "walk_gate",
+          "kind": "confirm",
+          "text_id": "ch1.walk",
+          "requires": {
+            "inside_radius": {
+              "target": "campus_gate",
+              "radius_m": 50
+            }
+          },
+          "fallback": {
+            "mode": "manual_confirm",
+            "text_id": "ch1.walk.manual"
+          },
+          "next": "welcome_word"
+        },
+        {
+          "id": "welcome_word",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "text_entry",
+            "prompt_id": "ch1.welcome.prompt"
+          },
+          "clue": {
+            "kind": "physical",
+            "target": "campus_gate",
+            "ask_id": "ch1.welcome.ask"
+          },
+          "requires": {
+            "inside_radius": {
+              "target": "campus_gate",
+              "radius_m": 50
+            }
+          },
+          "fallback": {
+            "mode": "manual_confirm",
+            "text_id": "ch1.welcome.manual"
+          },
+          "hints": [
+            {
+              "after_s": 60,
+              "text_id": "ch1.welcome.hint1"
+            },
+            {
+              "after_s": 180,
+              "text_id": "ch1.welcome.hint2"
+            }
+          ],
+          "verify": {
+            "method": "equals",
+            "expected": "welcome",
+            "case_insensitive": true
+          },
+          "success": {
+            "flags": {
+              "notice_read": true
+            },
+            "items": [
+              "orientation_card"
+            ],
+            "text_id": "ch1.welcome.win",
+            "next": "count_notices"
+          },
+          "fail": {
+            "text_id": "ch1.welcome.wrong",
+            "next": "welcome_word"
+          }
+        },
+        {
+          "id": "count_notices",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "count_entry",
+            "prompt_id": "ch1.notices.prompt"
+          },
+          "clue": {
+            "kind": "physical",
+            "target": "campus_gate",
+            "ask_id": "ch1.notices.ask"
+          },
+          "requires": {
+            "flags": {
+              "notice_read": true
+            },
+            "items": [
+              "orientation_card"
+            ]
+          },
+          "hints": [
+            {
+              "after_s": 60,
+              "text_id": "ch1.notices.hint1"
+            },
+            {
+              "after_s": 180,
+              "text_id": "ch1.notices.hint2"
+            }
+          ],
+          "verify": {
+            "method": "count",
+            "expected": 7
+          },
+          "success": {
+            "flags": {
+              "notices_counted": true
+            },
+            "text_id": "ch1.notices.win",
+            "next": "gate_code"
+          },
+          "fail": {
+            "text_id": "ch1.notices.wrong",
+            "next": "count_notices"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch2",
+      "title": {
+        "en": "The Hall"
+      },
+      "steps": [
+        {
+          "id": "gate_code",
+          "kind": "puzzle",
+          "puzzle": {
+            "type": "text_entry",
+            "prompt_id": "ch2.code.prompt"
+          },
+          "clue": {
+            "kind": "on_site",
+            "target": "campus_gate",
+            "note_id": "ch2.code.clue"
+          },
+          "requires": {
+            "flags": {
+              "notices_counted": true
+            }
+          },
+          "verify": {
+            "method": "equals",
+            "expected": "2",
+            "case_insensitive": true
+          },
+          "success": {
+            "text_id": "ch2.code.win",
+            "next": "closing"
+          },
+          "fail": {
+            "text_id": "ch2.code.wrong",
+            "next": "gate_code"
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "narrative",
+          "text_id": "ch2.closing",
+          "next": "end"
+        }
+      ]
+    }
+  ]
+}

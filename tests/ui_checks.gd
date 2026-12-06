@@ -12,7 +12,7 @@ extends Node
 const STORY_ID := "harbour_windows"
 ## A floor, not an exact count: this catches a whole area of the project missing (or not imported),
 ## which is what hid a broken screen once. `tests/ui_checks.gd` prints the number it found.
-const EXPECTED_SCRIPTS := 71
+const EXPECTED_SCRIPTS := 72
 const NAME_LIMIT := 24
 
 var checks := CheckReport.new("ui")

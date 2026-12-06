@@ -11,6 +11,7 @@ var mock_toggle: CheckButton
 var sfx_slider: HSlider
 var music_slider: HSlider
 var relay_field: LineEdit
+var debug_toggle: CheckButton
 var permissions_box: VBoxContainer
 var permissions_hint: Label
 
@@ -75,6 +76,10 @@ func build() -> void:
 		relay_field.text_changed.connect(_on_relay_changed)
 		add_control(relay_field)
 		add_control(UiStyle.muted("%s %s" % [tr("SETTINGS_RELAY_IN_USE"), Settings.relay_url()]))
+
+		# Verbose debug logging is a debugging aid like the relay field: only a dev build shows
+		# it, and a shipped build can never be turned into a traffic firehose (net/debug/debug_logger.gd).
+		debug_toggle = _add_toggle(tr("SETTINGS_VERBOSE_DEBUG"), "verbose_debug_logging")
 
 		var logs_button := UiStyle.quiet_button(tr("SETTINGS_SAVE_LOGS"))
 		logs_button.pressed.connect(_on_save_logs)

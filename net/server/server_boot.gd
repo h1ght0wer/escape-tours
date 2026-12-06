@@ -13,11 +13,15 @@ extends Node
 ## The relay shares this project's engine code but no UI: net/server only uses
 ## net/shared plus engine-free helpers, so it can later be lifted into a dedicated server
 ## export or rewritten as a Node/Go service that speaks the same JSON protocol.
+##
+## A read-only monitoring endpoint (live games + client-reported errors) can run next to it
+## on MONITOR_PORT (default 9001, 0 disables) - see docs/ops/monitoring.md.
 
 const DEFAULT_PORT := 9000
 
 var ws: WsServer = null
 var rooms: RoomManager = null
+var monitor: MonitorHttpServer = null
 
 
 func _ready() -> void:
@@ -50,6 +54,20 @@ func _ready() -> void:
 	if not ws.start(port, "*", tls["options"] as TLSOptions):
 		return
 
+	# The monitoring endpoint is best-effort: if its port is taken the relay keeps serving
+	# rooms without it, rather than refusing to start (docs/ops/monitoring.md).
+	var monitor_port := DevConfig.monitor_port()
+	if monitor_port > 0:
+		monitor = MonitorHttpServer.new()
+		monitor.name = "MonitorHttpServer"
+		add_child(monitor)
+		monitor.manager = rooms
+		monitor.token = DevConfig.monitor_token()
+		if monitor.start(monitor_port):
+			print("  http://127.0.0.1:%d/  (monitoring: live games and client errors)" % monitor_port)
+			if not monitor.token.is_empty():
+				print("  (monitoring requires a bearer token: ESCAPE_TOURS_MONITOR_TOKEN)")
+
 	var scheme := "wss" if ws.using_tls else "ws"
 	print("escape-tours relay")
 	print("  %s://127.0.0.1:%d  (localhost)" % [scheme, port])
@@ -76,4 +94,6 @@ func _shutdown(reason: String) -> void:
 	if ws == null:
 		return
 	Log.info("Relay shutting down (%s)" % reason, "ServerBoot")
+	if monitor != null:
+		monitor.stop()
 	ws.stop()

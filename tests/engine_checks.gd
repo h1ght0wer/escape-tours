@@ -243,6 +243,12 @@ func _check_codes() -> void:
 	checks.check_eq("codes normalise case and dashes", RoomCode.normalize("abc-def"), "ABCDEF")
 	checks.check("ambiguous characters are rejected", RoomCode.normalize("ABC123").is_empty())
 	checks.check_eq("display groups the code", RoomCode.for_display("ABCDEF"), "ABC-DEF")
+	# The typed filter is per-character where normalize() is all-or-nothing: a stray
+	# character is dropped and the rest of what was typed survives (code review, June 2026).
+	checks.check_eq("the typed filter keeps valid characters and drops the rest", RoomCode.filter_typed("abc 123-def"), "ABC23DEF")
+	checks.check_eq("the typed filter uppercases", RoomCode.filter_typed("ab"), "AB")
+	checks.check_eq("the typed filter keeps a valid code intact", RoomCode.filter_typed("ABCDEF"), "ABCDEF")
+	checks.check_eq("the typed filter of an invalid code is still joinable-shaped", RoomCode.filter_typed(RoomCode.generate()).length(), RoomCode.LENGTH)
 
 
 ## The rule that keeps a story playable on a device that cannot measure something (ADR-0008): a

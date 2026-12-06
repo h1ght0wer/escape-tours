@@ -94,6 +94,11 @@ hand. `tests/tls_checks.tscn` proves all of it against a real relay child proces
 listener runs the listener in its own process, because one `MultiplayerAPI` holds one peer (ADR-0019).
 What changes when a relay is public is still OI-08: release defaults, per-room tokens, and this note.
 
+The same relay runs containerised - see `services/ops/docker/` (Dockerfile, compose) and
+`services/ops/unraid/escape-tours-relay.xml` (Unraid template), with the network-side guide in
+`docs/ops/exposing_the_relay.md`. The container is stateless for the same reason the process is:
+a restart loses the rooms (ADR-0017), and the documented recovery is unchanged.
+
 Then on the phone: **Settings -> Developer -> Relay address** (visible only in a dev build), or
 `--server ws://<address>:9000` on the command line. Find this machine's LAN address with:
 

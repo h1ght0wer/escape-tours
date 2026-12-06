@@ -1,0 +1,167 @@
+# Tag-driven build: pushing a v* tag produces the two artefacts the project
+# ships, both gated behind the full check suite (ci.yml, called as a reusable
+# workflow - a tagged commit that fails a check publishes nothing):
+#
+#   1. the Android debug APK (build/android-debug.apk), built by the same
+#      tools/build_android.sh that runs locally, attached to a GitHub Release;
+#   2. the relay image on GHCR (ghcr.io/<owner>/escape-tours-relay:TAG and
+#      :latest), which is what services/ops/unraid/escape-tours-relay.xml
+#      points Unraid at. The package must be made public once (first push
+#      creates it private) - see docs/ops/ci_and_releases.md.
+#
+# A workflow_dispatch from a branch runs the checks job only; the artefact jobs
+# are tag-gated.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  # Keep in sync with ci.yml and services/ops/docker/Dockerfile.
+  GODOT_VERSION: 4.6.3-stable
+  GODOT_SHA256: d0bc2113065e481c9c2c2b37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3
+  TEMPLATES_SHA256: 3fbe2c0e2dec9d537ab9ec97bcf8da91dcf23357fc51f67092dd068d839290a8
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  android:
+    needs: checks
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the pinned Godot binary
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA256 }}
+
+      - name: Install the pinned Godot binary
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          echo "${GODOT_SHA256}  /tmp/godot.zip" | sha256sum -c -
+          unzip -j /tmp/godot.zip "Godot_v${GODOT_VERSION}_linux.x86_64" -d /tmp/
+          install -m 0755 "/tmp/Godot_v${GODOT_VERSION}_linux.x86_64" /usr/local/bin/godot
+          rm -f /tmp/godot.zip "/tmp/Godot_v${GODOT_VERSION}_linux.x86_64"
+
+      - name: Restore the export templates
+        id: templates
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.godot-export-templates
+          key: templates-${{ env.GODOT_VERSION }}-${{ env.TEMPLATES_SHA256 }}
+
+      - name: Install the export templates
+        if: steps.templates.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          echo "${TEMPLATES_SHA256}  /tmp/templates.tpz" | sha256sum -c -
+          # The tpz is a zip whose entries live under a templates/ prefix; Godot
+          # wants them flat under ~/.local/share/godot/export_templates/<ver>/.
+          unzip -q /tmp/templates.tpz "templates/*" -d /tmp/tpz
+          mkdir -p "${GITHUB_WORKSPACE}/.godot-export-templates"
+          cp /tmp/tpz/templates/* "${GITHUB_WORKSPACE}/.godot-export-templates/"
+          rm -rf /tmp/templates.tpz /tmp/tpz
+
+      - name: Point the build at the templates and the runner's toolchain
+        run: |
+          set -euo pipefail
+          # Godot names the template directory with a dot: 4.6.3.stable, while the
+          # release asset uses a dash: 4.6.3-stable. Derive the directory name.
+          TEMPLATES_DIR="${GODOT_VERSION/-stable/.stable}"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          ln -sfn "${GITHUB_WORKSPACE}/.godot-export-templates" \
+            "$HOME/.local/share/godot/export_templates/$TEMPLATES_DIR"
+          # ubuntu-latest ships Temurin 17 and the Android SDK already; the build
+          # script defaults to $HOME paths, so override them with the image's.
+          echo "JAVA_HOME=${JAVA_HOME_17_X64}" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
+
+      - name: Build the debug APK
+        # SKIP_CHECKS=1: the checks job above already ran the same suite this
+        # script would run as its gate.
+        run: SKIP_CHECKS=1 tools/build_android.sh
+
+      - name: Verify the APK signature
+        run: |
+          set -euo pipefail
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | head -1)"
+          # min-sdk 24 is the floor that matters for this APK (docs/ops/running_locally.md).
+          "$apksigner" verify --verbose --min-sdk-version 24 build/android-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: build/android-debug.apk
+          if-no-files-found: error
+
+  relay-image:
+    needs: checks
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/ops/docker/Dockerfile
+          push: true
+          # Unraid runs x86_64; add linux/arm64 here if an ARM NAS ever appears.
+          platforms: linux/amd64
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/escape-tours-relay:${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/escape-tours-relay:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  github-release:
+    needs: [android, relay-image]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-debug-apk
+          path: dist
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" dist/android-debug.apk \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
+          echo "relay image: ghcr.io/${{ github.repository_owner }}/escape-tours-relay:$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"

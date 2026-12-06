@@ -243,7 +243,10 @@ func _on_location_updated(info: Dictionary) -> void:
 
 func _on_answer(answer: Variant) -> void:
 	var result := Session.submit_answer(answer)
-	if not bool(result["ok"]) and String(result.get("reason", "")).contains("gate"):
+	# The gate dictionary is the contract, not the reason sentence: story_runtime.gd's
+	# submit_answer() attaches the gate it refused on, and pattern-matching human-readable
+	# text breaks the moment that text is edited or translated (code review, June 2026).
+	if not bool(result["ok"]) and not (result.get("gate", {}) as Dictionary).is_empty():
 		_show_gate_state(result.get("gate", {}) as Dictionary, Session.current_step(), false)
 
 

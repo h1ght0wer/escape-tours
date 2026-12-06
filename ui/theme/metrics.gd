@@ -26,4 +26,8 @@ const FONT_BUTTON := 40
 const FONT_CODE := 96
 
 const MAX_TEXT_WIDTH := 900
-const MAX_CODE_LENGTH := 8
+## Derived, not copied: the field allows the code plus two characters of slack so a
+## pasted display code (ABC-DEF, dash included) is not truncated before the per-
+## character filter can strip the separators (code review, June 2026: this was a
+## free-standing 8 with nothing tying it to RoomCode.LENGTH).
+const MAX_CODE_LENGTH := RoomCode.LENGTH + 2

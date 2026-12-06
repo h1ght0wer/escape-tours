@@ -67,6 +67,8 @@ func _ready() -> void:
 	_check_guards()
 	_check_burst()
 	_check_snapshot_payload()
+	_check_monitor_endpoint()
+	_check_debug_pipeline()
 	_check_relay_stores_no_answers()
 	_check_reconnect_policy()
 
@@ -710,6 +712,154 @@ func _check_relay_stores_no_answers() -> void:
 
 ## The schedule a phone follows when its relay disappears (OI-07), and the line the whole feature rests
 ## on: a player who left a room is not a player whose connection died. No sockets here - `tools/net_smoke.sh`
+## The monitoring endpoint (docs/ops/monitoring.md): client_error messages are counted and never
+## become fan-out traffic, and the HTTP surface serves them read-only. The HTTP part is answered
+## through _handle_request directly, so these checks keep the suite's "no sockets" rule.
+func _check_monitor_endpoint() -> void:
+	_reset_rooms()
+	manager.client_error_total = 0
+	manager.client_error_counts.clear()
+	manager.recent_client_errors.clear()
+	_create(2001, "harbour_windows", "Ann")
+	var code := String(manager.rooms.keys()[0])
+	_join(2002, code, "Bob")
+
+	manager.handle_client(2002, NetMsg.make(NetMsg.TYPE_CLIENT_ERROR, {
+		"message": "GPS fix lost",
+		"context": "location",
+		"stage": "fix",
+		"version": AppVersion.current(),
+	}))
+	var payload: Dictionary = manager.monitor_payload()
+	var errors: Dictionary = payload["client_errors"]
+	checks.check_eq("a member's client_error is counted", int(errors["total"]), 1)
+	checks.check_eq("...and grouped by context/stage", int(errors["by_context_stage"].get("location/fix", 0)), 1)
+	checks.check_eq("...and attributed to the room it came from",
+		int((payload["rooms"][0] as Dictionary)["client_errors"]), 1)
+	checks.check_eq("...the relay remembers the message it was given",
+		String((errors["recent"][0] as Dictionary)["message"]), "GPS fix lost")
+	checks.check_eq("client errors are diagnostics, never fan-out",
+		server.count_of(NetMsg.TYPE_CLIENT_ERROR), 0)
+
+	# A peer outside any room is still counted relay-wide: a phone that has not joined yet can
+	# see something worth counting.
+	manager.handle_client(3001, NetMsg.make(NetMsg.TYPE_CLIENT_ERROR, {
+		"message": "late joiner saw this",
+		"context": "session",
+		"stage": "join",
+		"version": "0",
+	}))
+	checks.check_eq("an error from a peer with no room is still counted relay-wide",
+		int(manager.monitor_payload()["client_errors"]["total"]), 2)
+	checks.check_eq("...but attributed to no room", manager.rooms[code].client_errors, 1)
+
+	var monitor := MonitorHttpServer.new()
+	monitor.manager = manager
+	var ok_text := monitor._handle_request("GET /games.json HTTP/1.1\r\nHost: relay\r\n\r\n").get_string_from_utf8()
+	checks.check("the monitoring endpoint serves live games as JSON",
+		ok_text.begins_with("HTTP/1.0 200 OK"), ok_text.left(80))
+	var served: Variant = JSON.parse_string(ok_text.get_slice("\r\n\r\n", 1))
+	checks.check("...and the JSON lists the live room",
+		served is Array and (served as Array).size() == 1, ok_text.left(120))
+
+	monitor.token = "secret"
+	var refused := monitor._handle_request("GET /games.json HTTP/1.1\r\nHost: relay\r\n\r\n")
+	checks.check("with a token set, an unauthenticated request is refused",
+		refused.get_string_from_utf8().begins_with("HTTP/1.0 401"), "")
+	var allowed := monitor._handle_request("GET /games.json HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer secret\r\n\r\n")
+	checks.check("...and the right bearer token is accepted",
+		allowed.get_string_from_utf8().begins_with("HTTP/1.0 200 OK"), "")
+	var wrong := monitor._handle_request("GET /games.json HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer wrong\r\n\r\n")
+	checks.check("...and a wrong one is not", wrong.get_string_from_utf8().begins_with("HTTP/1.0 401"), "")
+	var page := monitor._handle_request("GET / HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer secret\r\n\r\n")
+	checks.check("the dashboard page names the live room",
+		page.get_string_from_utf8().contains(code), "")
+	var missing := monitor._handle_request("GET /nope HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer secret\r\n\r\n")
+	checks.check("an unknown path is a 404, not a crash",
+		missing.get_string_from_utf8().begins_with("HTTP/1.0 404"), "")
+	monitor.free()
+
+
+## The verbose debug pipeline (net/debug/debug_logger.gd): debug_click/debug_log are counted and
+## buffered for the monitor's /debug.json, and never become fan-out traffic - the same posture as
+## client_error.
+func _check_debug_pipeline() -> void:
+	_reset_rooms()
+	manager.debug_click_total = 0
+	manager.debug_log_total = 0
+	manager.debug_events.clear()
+	_create(4001, "harbour_windows", "Ann")
+	_join(4002, String(manager.rooms.keys()[0]), "Bob")
+
+	manager.handle_client(4002, NetMsg.make(NetMsg.TYPE_DEBUG_CLICK, {
+		"name": "hint_button",
+		"path": "/story",
+		"version": AppVersion.current(),
+		"bogus": "must not survive the whitelist",
+	}))
+	manager.handle_client(4002, NetMsg.make(NetMsg.TYPE_DEBUG_LOG, {
+		"level": 3,
+		"message": "GPS fix lost",
+		"context": "location",
+		"version": "0",
+	}))
+	var debug: Dictionary = manager.monitor_payload()["debug"]
+	checks.check_eq("a member's debug click is counted", int(debug["click_total"]), 1)
+	checks.check_eq("a member's debug log line is counted", int(debug["log_total"]), 1)
+	var recent: Array = debug["recent"]
+	checks.check_eq("the ring buffer holds both events", recent.size(), 2)
+	checks.check("the payload whitelist strips unknown keys",
+		not (recent[0]["payload"] as Dictionary).has("bogus"))
+	checks.check("debug events are diagnostics, never fan-out",
+		server.count_of(NetMsg.TYPE_DEBUG_CLICK) + server.count_of(NetMsg.TYPE_DEBUG_LOG) == 0)
+
+	# A peer with no room still has its debug events counted relay-wide, like client_error.
+	manager.handle_client(5001, NetMsg.make(NetMsg.TYPE_DEBUG_LOG, {
+		"level": 1,
+		"message": "late joiner saw this",
+		"context": "session",
+		"version": "0",
+	}))
+	checks.check_eq("an event from a peer with no room is still counted relay-wide",
+		int(manager.monitor_payload()["debug"]["log_total"]), 2)
+
+	# The ring buffer is bounded: flooding it past the cap keeps only the newest events.
+	for index in range(RoomManager.MAX_DEBUG_EVENTS + 50):
+		manager._handle_debug_event(4002, NetMsg.TYPE_DEBUG_LOG, {
+			"level": 0,
+			"message": "spam %d" % index,
+			"context": "",
+			"version": "0",
+		})
+	checks.check_eq("the debug ring buffer is bounded",
+		manager.debug_events.size(), RoomManager.MAX_DEBUG_EVENTS)
+
+	var monitor := MonitorHttpServer.new()
+	monitor.manager = manager
+	var debug_text := monitor._handle_request("GET /debug.json HTTP/1.1\r\nHost: relay\r\n\r\n").get_string_from_utf8()
+	checks.check("the monitor serves the debug buffer as JSON",
+		debug_text.begins_with("HTTP/1.0 200 OK"), debug_text.left(80))
+	monitor.token = "secret"
+	var refused := monitor._handle_request("GET /debug.json HTTP/1.1\r\nHost: relay\r\n\r\n")
+	checks.check("with a token set, /debug.json is refused unauthenticated",
+		refused.get_string_from_utf8().begins_with("HTTP/1.0 401"), "")
+	monitor.free()
+
+	# Regression guard for the client half of the pipeline: press capture is the DebugLogger
+	# autoload's `_input` override, and a virtual method that is removed or renamed fails
+	# silently - presses just stop being captured - so assert the hook and its behaviour here.
+	checks.check("the debug logger overrides _input to capture presses",
+		DebugLogger.has_method("_input"))
+	var was_enabled := DebugLogger.enabled
+	DebugLogger.enabled = true
+	var press := InputEventMouseButton.new()
+	press.pressed = true
+	DebugLogger._input(press)
+	checks.check("a press raises the pending capture flag", DebugLogger._pending_press)
+	DebugLogger._pending_press = false
+	DebugLogger.enabled = was_enabled
+
+
 ## scenario 2 and 3 are where the transport itself is proven over a real WebSocket.
 func _check_reconnect_policy() -> void:
 	var policy := ReconnectPolicy.new()

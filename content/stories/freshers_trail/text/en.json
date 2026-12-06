@@ -1,0 +1,23 @@
+{
+  "ch1.brief": "So you made it to orientation. Before the campus decides what to make of you, it will make you answer for it. Your first task is at the gate.",
+  "ch1.walk": "Walk to the campus gate and stand by the notice board. When the whole group is there, tap 'We are here'.",
+  "ch1.walk.manual": "Your phone cannot confirm the location right now. Confirm out loud that the whole group is standing at the campus gate, then continue.",
+  "ch1.welcome.prompt": "What does the welcome notice begin with?",
+  "ch1.welcome.ask": "Read the notice on the board that starts with the word 'Welcome'. What is the first word?",
+  "ch1.welcome.manual": "No location fix: find the notice board together and read the first word of the welcome notice out loud.",
+  "ch1.welcome.hint1": "The answer is one word, and it is the first word on the notice.",
+  "ch1.welcome.hint2": "It is the word a greeter would use - the notice starts with it.",
+  "ch1.welcome.win": "Welcome indeed. The board seems to approve of you now.",
+  "ch1.welcome.wrong": "That is not what the notice says. Read it again, slowly.",
+  "ch1.notices.prompt": "How many notices are pinned to the board?",
+  "ch1.notices.ask": "Count the notices pinned to the board at the gate. Count them all, including the small ones.",
+  "ch1.notices.hint1": "Count in fives, then count the rest.",
+  "ch1.notices.hint2": "There are more than five. Count the left column first, then the right.",
+  "ch1.notices.win": "Seven notices. You have now read more paperwork than most professors.",
+  "ch1.notices.wrong": "That is not the count on the board. Count again, slowly.",
+  "ch2.code.prompt": "What number is printed on your orientation card?",
+  "ch2.code.clue": "Look at the orientation card in your hand: the number printed on it is the answer.",
+  "ch2.code.win": "The hall door opens. Orientation is officially under way.",
+  "ch2.code.wrong": "The door stays shut. Check the number printed on your card.",
+  "ch2.closing": "That is the last task on your trail. Well done, fresher - the campus is yours."
+}

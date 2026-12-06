@@ -37,6 +37,24 @@ var guard := RelayGuard.new()
 var rooms: Dictionary = {}
 var peer_rooms: Dictionary = {}
 
+## Client-reported errors (TYPE_CLIENT_ERROR, docs/ops/monitoring.md): how many this relay has
+## counted, how they group by "context/stage", and the newest few verbatim. Bounded on purpose -
+## a monitoring endpoint that grows without limit is a slow memory leak.
+const MAX_RECENT_CLIENT_ERRORS := 50
+
+var client_error_total := 0
+var client_error_counts: Dictionary = {}
+var recent_client_errors: Array[Dictionary] = []
+
+## Verbose debug events (TYPE_DEBUG_CLICK / TYPE_DEBUG_LOG, net/debug/debug_logger.gd): a bounded
+## ring buffer per relay, served read-only at the monitor's /debug.json (docs/ops/monitoring.md).
+## Same posture as the client errors: counted, buffered, never fanned out to a room.
+const MAX_DEBUG_EVENTS := 200
+
+var debug_click_total := 0
+var debug_log_total := 0
+var debug_events: Array[Dictionary] = []
+
 var _cleanup_accumulator := 0.0
 
 
@@ -63,6 +81,10 @@ func handle_client(peer_id: int, msg: Dictionary) -> void:
 			if room != null:
 				room.touch(peer_id)
 				room.send_to(peer_id, NetMsg.make(NetMsg.TYPE_PONG, {"server_time": Time.get_unix_time_from_system()}))
+		NetMsg.TYPE_CLIENT_ERROR:
+			_handle_client_error(peer_id, NetMsg.payload_of(msg))
+		NetMsg.TYPE_DEBUG_CLICK, NetMsg.TYPE_DEBUG_LOG:
+			_handle_debug_event(peer_id, type, NetMsg.payload_of(msg))
 		_:
 			_handle_room_event(peer_id, type, NetMsg.payload_of(msg))
 
@@ -300,3 +322,73 @@ func _reject(peer_id: int, reason: String) -> void:
 	Log.warn("Relay: refused peer %d: %s" % [peer_id, reason], "RoomManager")
 	if ws != null:
 		ws.send(peer_id, NetMsg.error_message(reason))
+
+
+## A phone reporting a problem it saw (TYPE_CLIENT_ERROR). Counted per room when the peer is in
+## one, always counted in the relay-wide aggregate: a member who has not joined a room yet (or has
+## just left) still saw something worth counting. Never relayed to the room - these are diagnostics
+## for the monitoring endpoint, not gameplay (docs/ops/monitoring.md).
+func _handle_client_error(peer_id: int, payload: Dictionary) -> void:
+	client_error_total += 1
+	var key := "%s/%s" % [String(payload.get("context", "")), String(payload.get("stage", ""))]
+	client_error_counts[key] = int(client_error_counts.get(key, 0)) + 1
+	recent_client_errors.append({
+		"peer_id": peer_id,
+		"key": key,
+		"message": NetMsg.trim_reason(String(payload.get("message", ""))),
+		"version": String(payload.get("version", "")),
+		"at": Time.get_unix_time_from_system(),
+	})
+	while recent_client_errors.size() > MAX_RECENT_CLIENT_ERRORS:
+		recent_client_errors.pop_front()
+	var room := room_for(peer_id)
+	if room != null:
+		room.note_client_error(payload)
+
+
+## A developer's phone shipping its control presses and log lines (TYPE_DEBUG_CLICK /
+## TYPE_DEBUG_LOG, net/debug/debug_logger.gd). Sanitized against the payload whitelists in
+## message_types.gd, buffered in the bounded ring buffer, and never relayed to the room: these
+## are diagnostics for the monitor's /debug.json, not gameplay (docs/ops/monitoring.md).
+func _handle_debug_event(peer_id: int, type: String, payload: Dictionary) -> void:
+	var clean := NetMsg.sanitize(type, payload)
+	# The message is the one field a client could make long, so it gets the same bound as a
+	# refusal reason: one line, trimmed. The whitelists above already dropped every other key.
+	if clean.has("message"):
+		clean["message"] = NetMsg.trim_reason(String(clean["message"]))
+	if type == NetMsg.TYPE_DEBUG_CLICK:
+		debug_click_total += 1
+	else:
+		debug_log_total += 1
+	debug_events.append({
+		"peer_id": peer_id,
+		"type": type,
+		"payload": clean,
+		"at": Time.get_unix_time_from_system(),
+	})
+	while debug_events.size() > MAX_DEBUG_EVENTS:
+		debug_events.pop_front()
+
+
+## Everything the monitoring endpoint serves (docs/ops/monitoring.md): live rooms and error counts.
+func monitor_payload() -> Dictionary:
+	var room_rows: Array = []
+	for code: String in rooms:
+		room_rows.append((rooms[code] as Room).monitor_payload())
+	var counts: Dictionary = {}
+	for key: String in client_error_counts:
+		counts[key] = client_error_counts[key]
+	return {
+		"rooms": room_rows,
+		"room_count": rooms.size(),
+		"client_errors": {
+			"total": client_error_total,
+			"by_context_stage": counts,
+			"recent": recent_client_errors.duplicate(),
+		},
+		"debug": {
+			"click_total": debug_click_total,
+			"log_total": debug_log_total,
+			"recent": debug_events.duplicate(),
+		},
+	}

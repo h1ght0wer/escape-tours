@@ -7,6 +7,11 @@ extends Node
 ## at a development server by editing a file.
 
 const SAVE_PATH := "user://settings.cfg"
+## Settings change one key per keystroke in the settings screen; writing the whole file on
+## every one is wasted I/O (code review, June 2026). Writes are coalesced: the first change
+## starts a short timer, later changes ride it out, and the file lands once after typing
+## stops (or immediately on shutdown via _exit_tree).
+const SAVE_DEBOUNCE_SECONDS := 0.5
 
 const PLAYER_NAME_MAX_LENGTH := 24
 
@@ -24,10 +29,15 @@ const DEFAULTS: Dictionary = {
 	# Relay address override. Honoured only in a dev build (see relay_url below), so a
 	# release build can never be pointed at someone's laptop by editing a file.
 	"server_url": "",
+	# Verbose debug logging: while on, every control press and every local log line is
+	# shipped to the relay (net/debug/debug_logger.gd). Off by default - it is a
+	# debugging aid, not a player feature, and the flood it generates is deliberate.
+	"verbose_debug_logging": false,
 }
 
 var values: Dictionary = {}
 var loaded_from_file := false
+var _save_timer: SceneTreeTimer = null
 
 signal setting_changed(key: String, value: Variant)
 
@@ -54,7 +64,21 @@ func set_value(key: String, value: Variant) -> void:
 	if key == "locale":
 		TranslationServer.set_locale(String(value))
 	setting_changed.emit(key, value)
-	save_settings()
+	_queue_save()
+
+
+## Coalesces the per-keystroke writes into one file write shortly after typing stops.
+func _queue_save() -> void:
+	if _save_timer != null and _save_timer.time_left > 0.0:
+		return
+	_save_timer = get_tree().create_timer(SAVE_DEBOUNCE_SECONDS)
+	_save_timer.timeout.connect(save_settings, CONNECT_ONE_SHOT)
+
+
+func _exit_tree() -> void:
+	# A pending debounced write must not die with the node on shutdown.
+	if _save_timer != null and _save_timer.time_left > 0.0:
+		save_settings()
 
 
 func reset_to_defaults() -> void:
@@ -98,7 +122,13 @@ func player_name() -> String:
 
 
 func set_player_name(new_name: String) -> void:
-	set_value("player_name", new_name.strip_edges().substr(0, PLAYER_NAME_MAX_LENGTH))
+	# One cleaning rule for every path that stores a name (join, create, settings), mirroring
+	# what the relay's guard.clean_name() does with it: strip, fold newlines, truncate,
+	# re-strip. The screens used to store differently-shaped text for the same setting
+	# (code review, June 2026).
+	var cleaned := new_name.strip_edges().replace("\n", " ")
+	cleaned = cleaned.substr(0, PLAYER_NAME_MAX_LENGTH).strip_edges()
+	set_value("player_name", cleaned)
 
 
 func save_settings() -> void:

@@ -19,7 +19,9 @@ var _timestamps: Dictionary = {}
 
 ## Returns "" when allowed, otherwise a human-readable reason to send back as an error.
 func allow_message(peer_id: int) -> String:
-	var now := Time.get_unix_time_from_system()
+	# Monotonic time: a wall clock that jumps (NTP correction, DST, a phone resuming from
+	# suspend) must not widen or collapse the rate window (code review, June 2026).
+	var now := float(Time.get_ticks_usec()) / 1_000_000.0
 	var window: Array = _timestamps.get(peer_id, [])
 	var recent: Array = []
 	for stamp: Variant in window:
