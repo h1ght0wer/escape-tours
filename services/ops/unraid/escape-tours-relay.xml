@@ -40,7 +40,7 @@
     16 KiB per message, 40 rooms, 8 members per room; a room is reaped after 120 s idle.&#xD;
     [br]&#xD;
     A read-only monitoring endpoint (docs/ops/monitoring.md) lists live games and client&#xD;
-    error counts at http://&lt;server-ip&gt;:9001/; set its port to 0 to disable it.&#xD;
+    error counts at http://&lt;server-ip&gt;:9001/; leave its port unmapped to keep it off the LAN.&#xD;
   </Overview>
   <Category>Other:</Category>
   <Changes>
@@ -51,11 +51,13 @@
     [center][b]Initial template:[/b] relay image from services/ops/docker/Dockerfile,[/center]
     [center]pinned to Godot 4.6.3-stable, port 9000, opt-in TLS via environment.[/center]
   </Changes>
-  <Config Name="Relay port" Target="9000" Default="9000" Mode="tcp" Description="WebSocket port phones dial (ws://server-ip:PORT)" Type="Port" Display="always" Required="true" Mask="false"/>
-  <Config Name="Monitor port" Target="9001" Default="9001" Mode="tcp" Description="Read-only monitoring endpoint (http://server-ip:PORT/); set to 0 to disable (docs/ops/monitoring.md)" Type="Port" Display="always" Required="false" Mask="false"/>
+  <!-- Port mappings are the single source of truth for the listen ports: the
+       entrypoint defaults (PORT=9000, MONITOR_PORT=9001) match the Targets
+       below, so there are deliberately no PORT/MONITOR_PORT variable rows -
+       changing those without changing the mapping would orphan it. -->
+  <Config Name="Relay port" Target="9000" Default="9000" Mode="tcp" Description="Host port for ws://server-ip:PORT - the WebSocket port phones dial" Type="Port" Display="always" Required="true" Mask="false"/>
+  <Config Name="Monitor port" Target="9001" Default="9001" Mode="tcp" Description="Host port for the read-only monitoring endpoint (http://server-ip:PORT/); leave empty/unmapped to keep it off the LAN (docs/ops/monitoring.md)" Type="Port" Display="always" Required="false" Mask="false"/>
   <Config Name="Monitor token" Target="ESCAPE_TOURS_MONITOR_TOKEN" Default="" Mode="" Description="Optional bearer token for the monitoring endpoint; empty means no auth. Send it as 'Authorization: Bearer &lt;token&gt;'." Type="Variable" Display="always" Required="false" Mask="true"/>
-  <Config Name="Port" Target="PORT" Default="9000" Mode="" Description="Relay listen port (container environment)" Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="MONITOR_PORT" Target="MONITOR_PORT" Default="9001" Mode="" Description="Monitoring port the entrypoint passes to the relay (0 disables the endpoint)" Type="Variable" Display="always" Required="false" Mask="false"/>
   <Config Name="TLS certificate" Target="ESCAPE_TOURS_TLS_CERT" Default="" Mode="" Description="Path inside the container, e.g. /certs/server_cert.pem. Must be set together with the key or the relay refuses to start (OI-08 fails closed)." Type="Variable" Display="always" Required="false" Mask="false"/>
   <Config Name="TLS key" Target="ESCAPE_TOURS_TLS_KEY" Default="" Mode="" Description="Path inside the container, e.g. /certs/server_key.pem. Both or neither." Type="Variable" Display="always" Required="false" Mask="false"/>
   <Config Name="TLS material" Target="/certs" Default="/mnt/user/appdata/escape-tours/certs" Mode="ro" Description="Optional: folder holding server_cert.pem / server_key.pem for wss://" Type="Path" Display="always" Required="false" Mask="false"/>
