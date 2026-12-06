@@ -19,6 +19,14 @@ var back_button: Button
 var feedback_clear_seconds := 6.0
 var _feedback_timer := 0.0
 
+## Soft-keyboard handling (finding: the on-screen keyboard covers the field being edited).
+## Android draws the keyboard over the window instead of resizing it, so a field near the
+## bottom of the screen is hidden while it is edited. The screen keeps the field that just
+## took focus and scrolls it above the keyboard once the keyboard reports its height.
+var _scroll_container: ScrollContainer
+var _keyboard_field: Control
+var _keyboard_frames := 0
+
 
 func set_params(new_params: Dictionary) -> void:
 	params = new_params
@@ -28,6 +36,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build_skeleton()
 	SafeArea.apply(margins)
+	get_viewport().gui_focus_changed.connect(_on_gui_focus_changed)
 	build()
 
 
@@ -102,15 +111,60 @@ func set_back_visible(visible: bool) -> void:
 
 
 func _process(delta: float) -> void:
-	if feedback_label.text.is_empty():
+	if not feedback_label.text.is_empty():
+		_feedback_timer -= delta
+		if _feedback_timer <= 0.0:
+			feedback_label.text = ""
+			feedback_label.visible = false
+	_track_keyboard(delta)
+
+
+## A field that just took focus is tracked for a short while: the keyboard height arrives a
+## frame or two late, and on Android 7/8 it can read 0 on the first open (DisplayServer docs).
+## Once the height is known the field is scrolled above the keyboard; if it never is, the
+## tracking is dropped so a field edited with no keyboard (desktop) costs nothing.
+func _track_keyboard(_delta: float) -> void:
+	if _keyboard_field == null:
 		return
-	_feedback_timer -= delta
-	if _feedback_timer <= 0.0:
-		feedback_label.text = ""
-		feedback_label.visible = false
+	if DisplayServer.virtual_keyboard_get_height() > 0:
+		_scroll_above_keyboard(_keyboard_field)
+		_keyboard_field = null
+		return
+	_keyboard_frames -= 1
+	if _keyboard_frames <= 0:
+		_keyboard_field = null
+
+
+func _on_gui_focus_changed(control: Control) -> void:
+	if control is LineEdit:
+		_keyboard_field = control
+		_keyboard_frames = 30
+
+
+## Scrolls this screen's ScrollContainer so the bottom of `field` sits above the soft
+## keyboard. Does nothing when no keyboard is up (desktop) or the field already fits.
+func _scroll_above_keyboard(field: Control) -> void:
+	if _scroll_container == null or not is_instance_valid(field):
+		return
+	var keyboard_height := DisplayServer.virtual_keyboard_get_height()
+	if keyboard_height <= 0:
+		return
+	var visible_bottom := float(get_viewport().get_visible_rect().size.y) - keyboard_height
+	var overflow := field.get_global_rect().end.y - visible_bottom
+	if overflow > 0.0:
+		_scroll_container.set_deferred(&"scroll_vertical", _scroll_container.scroll_vertical + int(ceil(overflow)))
 
 
 func _build_skeleton() -> void:
+	# Opaque background: Router keeps the whole back stack in one container, so without this
+	# the screens below the current one show through and their buttons and fields overlap
+	# (finding from Android testing, 2026-12).
+	var background := ColorRect.new()
+	background.color = UiStyle.BG
+	background.set_anchors_preset(Control.PRESET_FULL_RECT)
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(background)
+
 	margins = MarginContainer.new()
 	margins.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margins.add_theme_constant_override("margin_left", UiMetrics.MARGIN)
@@ -122,6 +176,7 @@ func _build_skeleton() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll_container = scroll
 	margins.add_child(scroll)
 
 	column = VBoxContainer.new()

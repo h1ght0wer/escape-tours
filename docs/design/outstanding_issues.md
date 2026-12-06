@@ -176,7 +176,9 @@ so it is the place to measure.
 
 `assets/art`, `assets/audio`, `assets/fonts`, `assets/shaders`, `assets/animations` and
 `assets/placeholders` hold nothing. `UiStyle` is code-only styling, so nothing has been tested against a
-real font, real icons or a real audio bus.
+real font, real icons or a real audio bus. The full image shopping list - branding, backgrounds, button
+icons, puzzle art, and the story-schema image fields that do not exist yet - is
+`docs/design/graphics_needed.md`.
 
 *Close it:* when the first art and audio pass lands, add its metrics to `UiMetrics` and re-measure the
 screens (OI-23).
@@ -410,4 +412,12 @@ change under `net/`, with `$GODOT` pinned to the engine version the project is t
   `finish_fading()`, and fade callbacks take an instance id (ADR-0005).
 - `text_entry` rendered "turn left about 2%s" from a literal format string; the format is now a CSV row
   (ADR-0009).
+- First Android device testing (2026-12) found two UI defects, both fixed in `ScreenBase`, the one
+  skeleton every screen extends: (1) the soft keyboard covered the field being edited - Android draws
+  the IME over the window instead of resizing it, so a focused `LineEdit` is now scrolled above
+  `DisplayServer.virtual_keyboard_get_height()` while the keyboard is up; (2) screens had no background
+  of their own, so with `Router` keeping the whole back stack in one container the screens below showed
+  through and their buttons and fields overlapped - every screen now paints an opaque full-rect
+  `UiStyle.BG` background. The debug panel's usability finding traced to (2) and is expected to improve
+  with it; confirm on a device (OI-01 matrix).
 
