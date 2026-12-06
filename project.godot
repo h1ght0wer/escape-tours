@@ -14,7 +14,7 @@ config/name="escape-tours"
 ; The version every story's `min_app_version` is compared against, and the version the relay logs for
 ; each client (ADR-0015). Bump it in the same change that changes what the app understands about group
 ; play, and raise RoomManager.MIN_GROUP_PROTOCOL with it.
-config/version="0.2.0"
+config/version="0.2.1"
 run/main_scene="res://main/main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"

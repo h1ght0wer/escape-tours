@@ -281,7 +281,7 @@ apksigner verify --verbose --min-sdk-version 24 build/android-debug.apk
 Pass `--min-sdk-version 24`: bare `apksigner verify` defaults to min-sdk 1 and judges the APK
 against the oldest Android, where the v1 JAR half is expected - this APK's v1 entries
 (`META-INF/ANDROIDD.SF/.RSA`) are present but do not verify, and at minSdk 24 the v2 scheme is the
-floor that matters. The badging is `app.escapetours`, versionCode 2, versionName `0.2.0`, minSdk
+floor that matters. The badging is `app.escapetours`, versionCode 3, versionName `0.2.1`, minSdk
 24, targetSdk 36; the version is kept in sync with `application/config/version` per ADR-0015 (was
 OI-13).
 
