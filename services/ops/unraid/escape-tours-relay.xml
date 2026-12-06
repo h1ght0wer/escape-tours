@@ -27,6 +27,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/h1ght0wer/escape-tours</Support>
   <Project>https://github.com/h1ght0wer/escape-tours</Project>
+  <WebUI>http://[IP]:[PORT:9001]/</WebUI>
   <Overview>Headless WebSocket relay for Escape Tours group play (Godot 4.6.3, ADR-0001).&#xD;
     Keeps a room's member list and the group's story cursor while members are present, and nothing else:&#xD;
     no persistence, rooms die with their members (ADR-0017).&#xD;
