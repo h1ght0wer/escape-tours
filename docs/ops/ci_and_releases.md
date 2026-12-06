@@ -69,6 +69,38 @@ optional monitor token, and the TLS cert/key pair (both or neither - the relay
 fails closed, OI-08). The relay is stateless (ADR-0017); no appdata volume is
 needed for correctness.
 
+## Updating the relay from the Unraid GUI
+
+Unraid's Docker tab offers an update action for containers whose template
+carries a `<Repository>`: it queries the registry for that repository and,
+when the running image is older than the registry's tag, offers to pull and
+recreate the container. Three things make that work here:
+
+1. The template's `<Repository>` is `ghcr.io/h1ght0wer/escape-tours-relay`
+   with **no tag** - Unraid then tracks `:latest`. Do not pin it to a version
+   tag; that would freeze the container on one release.
+2. `release.yml` always pushes `:latest` alongside the version tag, so every
+   release moves the tag Unraid compares against.
+3. The GHCR package is public, so Unraid needs no registry credentials.
+
+Flow for a new release: push/move the `v*` tag → workflow publishes a new
+`:latest` → the Docker tab shows the container as updatable (reload the page
+or use the tab's check-for-updates if the badge lags) → click update → Unraid
+pulls and recreates the container. Recreation is the documented recovery path
+for a stateless relay (ADR-0017); live rooms drop and the room code changes.
+
+Prerequisite: the running container must have been created **from the corrected
+template**. A container added from an older cached template keeps that old
+`<Repository>` and will never be seen as updatable - overwrite
+`/boot/config/plugins/dockerMan/templates-user/escape-tours-relay.xml` and
+re-add the container once.
+
+Caveat: Unraid's native update check is Docker-Hub-centric and its behaviour
+for third-party registries is not documented; verify the badge actually
+appears after the next release. If it does not, the fallbacks are the CA Auto
+Update plugin (dcflachs) pointed at the template, or a User Scripts cron that
+recreates the container from the template after `docker pull`.
+
 ## What is not proven yet
 
 The workflows have never run on GitHub - they are committed ahead of the first
