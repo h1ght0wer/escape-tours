@@ -14,7 +14,7 @@
 FROM debian:bookworm-slim
 
 ARG GODOT_VERSION=4.6.3-stable
-ARG GODOT_SHA256=d0bc2113065e481c9c2c2b37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3
+ARG GODOT_SHA256=d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl unzip \

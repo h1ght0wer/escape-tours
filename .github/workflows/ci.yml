@@ -27,7 +27,7 @@ env:
   # Bump together with services/ops/docker/Dockerfile and release.yml when the
   # engine is upgraded; the sha256 is the GitHub release digest of the zip.
   GODOT_VERSION: 4.6.3-stable
-  GODOT_SHA256: d0bc2113065e481c9c2c2b37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3
+  GODOT_SHA256: d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3
 
 jobs:
   checks:
