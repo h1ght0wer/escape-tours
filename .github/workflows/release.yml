@@ -159,6 +159,11 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          # This job deliberately skips actions/checkout, so the workspace is not a
+          # git repository and `gh` cannot infer the repo from a remote. GH_REPO is
+          # the documented way to tell gh which repository to target (run 47679104574
+          # failed with "failed to run git: fatal: not a git repository" without it).
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           gh release create "$GITHUB_REF_NAME" dist/android-debug.apk \

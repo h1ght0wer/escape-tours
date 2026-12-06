@@ -8,17 +8,19 @@
   pick it in the "Template" dropdown when adding the container.
 
   The image is published on GHCR by the v* tag workflow
-  (.github/workflows/release.yml): ghcr.io/h1ght0wer/escape-tours/escape-tours-relay.
-  The first tag push creates the package private - set it to public once
-  (repo -> Packages -> escape-tours-relay -> Package settings -> Change
-  visibility) so Unraid can pull it without credentials. If the GitHub owner
-  differs from h1ght0wer, edit <Repository> below to match. The relay is stateless
+  (.github/workflows/release.yml) as ghcr.io/h1ght0wer/escape-tours-relay:TAG and
+  :latest - two path segments after ghcr.io (owner/package), which is what
+  build-push-action tags it with. The first tag push creates the package private -
+  set it to public once (github.com/users/h1ght0wer/packages -> escape-tours-relay
+  -> Package settings -> Change visibility) so Unraid can pull it without
+  credentials. If the GitHub owner differs from h1ght0wer, edit <Repository> below
+  to match. The relay is stateless
   (ADR-0017): no appdata volume is required for correctness - a restart loses
   the rooms, which is the documented "restart the room, not the game" recovery.
 -->
 <Container version="2">
   <Name>escape-tours-relay</Name>
-  <Repository>ghcr.io/h1ght0wer/escape-tours/escape-tours-relay</Repository>
+  <Repository>ghcr.io/h1ght0wer/escape-tours-relay</Repository>
   <Registry>https://ghcr.io</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>

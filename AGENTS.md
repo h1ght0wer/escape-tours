@@ -22,9 +22,17 @@ when in doubt, ask.
   `net/debug/`, the two new stories, docs and this file. An earlier push
   (`4773224`) had carried only previously-tracked files, which is why GitHub
   showed zero CI runs until the follow-up commit.
-- Tag `v0.2.0` exists locally only; it has not been pushed. Pushing a `v*`
-  tag is the next step and triggers `.github/workflows/release.yml` - it must
-  be user-approved first (see the rule above).
+- Tag `v0.2.0` is pushed but was first created on the stale commit `4773224`
+  (pre-workflows), so it triggered nothing; it has been force-moved to
+  `cf82628` (user-approved), which triggered Release run `47679104574`:
+  checks/android/relay-image green, `github-release` failed because `gh`
+  needs a git repo or `GH_REPO` to infer the target - fixed in `release.yml`.
+  Any workflow fix requires moving the tag again to re-trigger.
+- GHCR package `h1ght0wer/escape-tours-relay` now exists (created private by
+  the first successful push); it must be made public once via
+  github.com/users/h1ght0wer/packages -> Package settings -> Change visibility
+  before Unraid can pull it anonymously. The Unraid template references the
+  two-segment path `ghcr.io/h1ght0wer/escape-tours-relay` (no `/escape-tours/`).
 
 ## Where things live
 
