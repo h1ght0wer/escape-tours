@@ -12,6 +12,8 @@
 12 Effects on story steps, such as screen shake
 13 Send emojis ala google meet
 14 Draw on screen/pictures to show players something
-15 Filters in story browser, location, time to complete, deficulty etc.
-16 Audio, text of sted read aloud or an audio guided tour
+15 Filters in story browser, location, time to complete, difficulty etc.
+16 Audio, text read aloud or an audio guided tour
 17 Monitoring and debugging tools from server
+18 branching and merging story steps
+19 Mini games on walk between story steps
