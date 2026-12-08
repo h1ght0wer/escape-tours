@@ -9,6 +9,7 @@ when they run.
 | --- | --- | --- |
 | push to `main`, pull request, manual dispatch | `ci.yml` | Runs `tools/run_checks.sh` - every headless suite (story lint, schema lint, engine, relay, TLS, UI, l10n) against the pinned Godot 4.6.3-stable binary, downloaded and sha256-verified in the job. |
 | push of a `v*` tag | `release.yml` | The same checks first (`ci.yml` as a reusable workflow), then, only if they pass: builds the Android debug APK with `tools/build_android.sh`, builds and pushes the relay image to GHCR, and creates a GitHub release carrying the APK. |
+| push to `main` or a pull request that touches the export half, manual dispatch | `ios.yml` | On an Apple runner: exports the iOS preset to an Xcode project and compiles it for the iOS simulator, unsigned. Path-filtered and not part of the release gate - see "The iOS job". |
 
 The engine is pinned by sha256 in both workflows (`GODOT_SHA256`) and in
 `services/ops/docker/Dockerfile`; the export templates are pinned by
@@ -23,6 +24,38 @@ because the checks job already ran the same suite. The APK is signed with the
 debug keystore Godot generates on first export - same as a local build, same
 caveat as `docs/ops/running_locally.md`: it proves the export path and the
 signature, not a phone.
+
+## The iOS job
+
+`ios.yml` runs on `macos-14`. It downloads the pinned macOS editor binary (`GODOT_MACOS_SHA256`, the
+digest of `Godot_v4.6.3-stable_macos.universal.zip`) and the same pinned export templates as
+`release.yml`, but unpacks only `templates/ios.zip` and `templates/version.txt` - the iOS export needs
+nothing else out of a 1.2 GB archive - and then runs `tools/build_ios.sh`, which does two things:
+
+1. `godot --headless --export-debug iOS build/ios/escape-tours.xcode.project`, which writes an Xcode
+   project (`escape-tours.xcode.xcodeproj`, its sources folder, the `.pck`, the Godot and MoltenVK
+   xcframeworks, `Images.xcassets`, the launch screen and the `Info.plist`);
+2. `xcodebuild -project ... -scheme escape-tours.xcode -sdk iphonesimulator -configuration Debug build`
+   with `CODE_SIGNING_ALLOWED=NO`, which compiles it on the simulator without a signing identity.
+
+The `.app` from that build is uploaded as the `ios-simulator-app` artifact, and the job prints the
+exported plist's `NS*UsageDescription` keys, device family and minimum system version, because those
+are the part the permission screen promises (OI-04).
+
+What it proves is the export and the native compile. What it cannot prove is everything an Apple
+account is: a build on a phone, an archive, an `.ipa`, an App Store submission. Those need the real
+ten-character team id in `export_presets.cfg` (a placeholder `XXXXXXXXXX` today), a signing identity
+and a provisioning profile - `application/export_project_only=false` makes Godot try the archive itself,
+and the alternative is handing `build/ios/escape-tours.xcode.xcodeproj` to Xcode or fastlane.
+
+Two choices worth keeping:
+
+- **Path-filtered.** The native compile depends on `export_presets.cfg`, `project.godot`, `platform/`,
+  `ios/` and this pipeline. A GDScript change is compiled into the `.pck`, which the check suites
+  already run; Apple minutes cost ten times Linux minutes, so they are spent where they can fail. A
+  `workflow_dispatch` runs it regardless of what changed.
+- **Outside the release gate.** `release.yml` does not depend on this job. A red Apple runner must not
+  be able to hold back an Android APK or the relay image; the gate on a tag is `ci.yml`.
 
 ## One-time GitHub setup
 
@@ -42,6 +75,13 @@ public once so Unraid can pull it without credentials: repo → Packages →
 GitHub owner is not `h1ght0wer`, the workflow image paths adapt automatically
 (`github.repository_owner`), but the literal `<Repository>` in
 `services/ops/unraid/escape-tours-relay.xml` must be edited to match.
+
+`ios.yml` needs no secret and no repository variable today: it compiles for the
+simulator with signing switched off. Turning it into a device build is not a
+secrets problem - the team id lives in `export_presets.cfg`, and the certificate
+and provisioning profile belong to an Apple account, which a runner cannot
+invent. Expect that step to happen in Xcode or fastlane on a Mac that has the
+account, not here.
 
 ## Cutting a release
 
@@ -108,3 +148,11 @@ push, and the first `v*` tag is the real test. The static parts that can be
 checked locally are: the checksums (verified against the GitHub release asset
 list), `templates.tpz` being a zip with a `templates/` prefix (verified), and
 `bash -n tools/build_android.sh`.
+
+`ios.yml` is parsed as YAML and its macOS digest was computed from the downloaded
+`Godot_v4.6.3-stable_macos.universal.zip`, but the job itself has never run: `xcodebuild` needs an
+Apple machine, and there is none here. What was verified locally is the export half - `tools/build_ios.sh`
+on Linux wrote `build/ios/escape-tours.xcode.xcodeproj` with the `.pck`, both xcframeworks and the
+`Info.plist` holding the two `NS*UsageDescription` keys - and that the engine's own copy of the Godot
+templates contains `ios.zip`. The compile, the simulator run and the artifact upload are unproven until
+the first run.

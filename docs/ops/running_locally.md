@@ -257,10 +257,36 @@ tools/build_android.sh
 runs `tools/run_checks.sh` first and only then exports the `Android` preset headlessly to
 `build/android-debug.apk`, so an APK that fails lint never gets built. It needs, all user-local:
 JDK 17 at `$HOME/opt/jdk17` (a Temurin 17 tarball extracted there), the Android SDK at
-`$HOME/android-sdk` (platform-tools and build-tools; the export itself is the engine's exporter,
-not Gradle), and the 4.6.3.stable export templates installed under
-`$HOME/.local/share/godot/export_templates/`. Override any of them with `GODOT=`, `JAVA_HOME=`,
-`ANDROID_HOME=` or `APK=`.
+`$HOME/android-sdk` (platform-tools, build-tools 34.0.0 and platforms/android-34 - adb is
+`$HOME/android-sdk/platform-tools/adb`, which is not on a plain shell's PATH), and the 4.6.3.stable
+export templates installed under `$HOME/.local/share/godot/export_templates/`. Override any of them
+with `GODOT=`, `JAVA_HOME=`, `ANDROID_HOME=` or `APK=`.
+
+The preset sets `gradle_build/use_gradle_build=true`, so the export is a real Gradle build: the
+engine runs `android/build/gradlew validateJavaVersion clean assembleStandardDebug` with
+`-Pexport_version_target_sdk=34 -Pexport_version_min_sdk=24` and then zipaligns and signs the
+result. That needs the **Android build template** in the project, which the editor installs as
+Project -> Install Android Build Template and a headless export cannot ask for; `build_android.sh`
+installs it itself when it is missing or stale - `android/.build_version` naming the template
+version, `android/build/.gdignore`, and `android/build/` unzipped from the templates'
+`android_source.zip`. The first clean-tree run downloads Gradle and its dependencies (~1.2 GB into
+`~/.gradle`) and takes eight minutes; every run after it is under three.
+
+Three ways that export fails, all seen once each:
+
+- `no version info for it exists` / `Android build version mismatch` - `android/.build_version` is
+  missing or names another engine version. Godot compares its first line with the templates'
+  `version.txt` (`4.6.3.stable`).
+- AAPT2: `The file name must end with .xml or .png` on `android/build/res/mipmap*/icon.webp.import`
+  - `android/build/.gdignore` was missing, so the editor scanned the Gradle project as game files,
+  imported the icons Godot had copied there and left `.import` sidecars behind.
+- `No export template found at the expected path: /tmp/tmp.XXXX/godot/export_templates/...` - a
+  leaked `XDG_DATA_HOME` (a checks run, or an earlier terminal) points Godot's templates path at a
+  temp directory. `build_android.sh` now refuses with that advice instead of exporting into a void.
+
+And one way it does not fail but looks like it does: backgrounded from an interactive shell, the
+build is SIGTTIN-stopped the moment `gradlew` touches stdin, and Godot waits for a stopped process
+forever. Background it detached - `nohup setsid tools/build_android.sh < /dev/null > log 2>&1 &`.
 
 Two settings decide whether the export works at all, and both are committed:
 
@@ -281,13 +307,57 @@ apksigner verify --verbose --min-sdk-version 24 build/android-debug.apk
 Pass `--min-sdk-version 24`: bare `apksigner verify` defaults to min-sdk 1 and judges the APK
 against the oldest Android, where the v1 JAR half is expected - this APK's v1 entries
 (`META-INF/ANDROIDD.SF/.RSA`) are present but do not verify, and at minSdk 24 the v2 scheme is the
-floor that matters. The badging is `app.escapetours`, versionCode 3, versionName `0.2.1`, minSdk
-24, targetSdk 36; the version is kept in sync with `application/config/version` per ADR-0015 (was
-OI-13).
+floor that matters. The badging is `app.escapetours`, versionCode 3, versionName `0.2.2`, minSdk
+24, **targetSdk 34**; the version is kept in sync with `application/config/version` per ADR-0015
+(was OI-13). `aapt2 dump xmltree --file AndroidManifest.xml` on that APK shows what OI-33 depends on:
+`windowSoftInputMode=0x00000010` (`adjustResize`) and `resizeableActivity=true` on `GodotApp`, and no
+`windowLayoutInDisplayCutoutMode` at all - the app is not drawing under the display cutout.
 
 This is a debug build made on a laptop: it proves the export path and the signature, not a phone.
 Installing it needs a device and `adb install -r build/android-debug.apk`; what a real GPS answers
 is OI-02, and the lifecycle matrix is OI-21.
+
+With a device on the end of adb, `tools/device_keyboard_check.sh` is the OI-33 half of the reading: it
+prints the viewport Godot actually scales into at this phone's resolution, the installed APK's
+`minSdk`/`targetSdk` (and says so plainly when that is 35+, where `adjustResize` is a no-op), and the
+IME's real height converted into the design pixels `ScreenBase` compares against. It writes nothing to
+the phone and installs nothing; the dumps land in `tmp/device/`. `--math-only --size 1080x2400` prints
+the same geometry with no device involved.
+
+## The iOS Xcode project
+
+```bash
+tools/build_ios.sh
+SKIP_CHECKS=1 IOS_CONFIGURATION=Debug tools/build_ios.sh
+```
+
+The `iOS` preset exports an Xcode project rather than a binary: `build/ios/escape-tours.xcode.xcodeproj`,
+its sources folder, the `.pck`, the Godot and MoltenVK xcframeworks, `Images.xcassets`, the launch screen
+and `escape-tours.xcode-Info.plist` - about 440 MB of it. The export half runs on any OS Godot runs on
+(it was written and checked on this Linux box); the `xcodebuild` half is the part that needs macOS, and
+`build_ios.sh` says so and exits 0 rather than pretending. On macOS it then compiles the project for the
+iOS simulator unsigned - `CODE_SIGNING_ALLOWED=NO`, no team id, no provisioning profile - which is as far
+as a machine without an Apple account can get. `.github/workflows/ios.yml` runs exactly that on an Apple
+runner and uploads the resulting `.app`.
+
+What the preset carries on purpose:
+
+- `application/app_store_team_id="XXXXXXXXXX"`. The exporter refuses an empty team id, and CI has no
+  Apple account, so it is a placeholder. Put your ten-character id there before building for a device,
+  and set `application/export_project_only=false` if you want Godot to run the archive itself.
+- `application/additional_plist_content` with `NSLocationWhenInUseUsageDescription`, because
+  `PermissionFlow` declares that key (docs/sensors_and_permissions.md) and this engine build has no
+  preset option for the location one. The camera sentence is a Godot option
+  (`privacy/camera_usage_description`), and its Danish pair lands in `da.lproj/InfoPlist.strings`. Both
+  are the same sentences `l10n/ui.csv` renders on the permission screen, and `tests/engine_checks.gd`
+  fails when a permission `PermissionFlow` names is missing from either preset.
+- `application/min_ios_version="14.0"`, `targeted_device_family=1` (iPhone), and both
+  `capabilities/performance_*` flags off: the simulator runs the Compatibility renderer, and the Vulkan
+  features those flags demand are not needed by this app's 2D screens.
+
+Like `android/build`, the exported tree needs a `build/ios/.gdignore` or the editor scans it and writes
+`.import` sidecars next to the asset catalog's PNGs. `build_ios.sh` writes it; the editor's own Export
+dialog does not.
 
 ## Not built yet
 

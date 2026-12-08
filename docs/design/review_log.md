@@ -24,6 +24,9 @@ maps an entry to a commit; `git show <commit>` shows the diff.
 | *A mounted story pack is provisional, and the app stops offering what it cannot back* | OI-28 | Refuse a mount with no pack file behind it; validate-before-mount deferred to OI-27's fixture |
 | *A re-hosted room resumes where its phone left it* | OI-32 | A recreated room is seeded from the host's own progress, and `restore_state().ok` means "this state fits this story", not "this gate is satisfied" |
 | *Explain a permission before this phone is asked for it* | OI-03 | The explanation is marked seen as it appears, not when *Continue* is pressed; a phone that already refused is not interrupted and Settings is where that refusal is found again |
+| *Stop trusting the platform for the keyboard height* | OI-33 | The keyboard height is measured *and* assumed; a phone that reports nothing still gets its field scrolled, at the cost of a slightly-high scroll on platforms that do resize |
+| *Give the field somewhere to scroll to* | OI-33 | Headroom under the column, not a better guess at the keyboard height; the check states the keyboard height itself instead of borrowing the fix's assumption |
+| *Compile the iOS export on an Apple runner* | OI-04 (part) | CI compiles the exported iOS project unsigned for the simulator, and the preset carries a placeholder team id rather than Apple secrets |
 | pending | OI-25 | Pipeline configuration added; remote repository left open |
 
 ## Commit: *Give every save a shape version, and refuse what this build cannot read* (OI-17)
@@ -398,3 +401,194 @@ and state row in both languages.
   step (ADR-0008) but never in a room with two phones - that walk is OI-21's list.
 - The screen has no *Back*: `App.go()` replaces, so leaving it means going through the lobby. The one-deep stack is
   OI-05, unchanged by this commit.
+
+## Commit: *Stop trusting the platform for the keyboard height* (OI-33)
+
+**Why this one now.** The v0.2.1 keyboard fix was reported back as still broken on the user's phone:
+`DisplayServer.virtual_keyboard_get_height()` returns 0 with the keyboard open and the window never
+resizes (Godot issue #66303 - the Android IME is drawn over the window, and the engine's resize setting
+is not honoured on that device). v0.2.1's scroll keyed off exactly that number, so on that phone it never
+ran. A fix that depends on one platform API being honest is the bug, not a workaround for it.
+
+**What it does.** `ScreenBase` now measures the keyboard height from the window shrinking when a field
+takes focus, keeps that measurement in a `static` value that outlives the screen which measured it, and -
+when nothing is ever reported or measured - scrolls the focused field above `ASSUMED_KEYBOARD_HEIGHT`
+(420 design pixels) anyway. The tracking window that expires after 30 frames on a platform that reports a
+height is kept alive on a platform that does not, because on the broken phone the IME can open seconds
+after the field took focus. `tests/ui_checks.gd` gained a case that focuses the settings name field and
+the dev-only relay field and asserts each one's bottom sits above the keyboard line.
+
+**Decisions made, and the alternatives.**
+
+1. **Assume a height rather than detect the keyboard.** Alternative: a JNI probe for the IME's own
+   visibility. Rejected for now: it needs platform code this project does not have, and the assumed
+   height fails safe - the worst case on a platform that *does* resize is a scroll a little higher than
+   strictly needed, which costs the player nothing visible.
+2. **The measurement is `static`, not per-screen.** Alternative: re-measure on every screen. Rejected:
+   the keyboard is the same IME for every screen, and the screen that measured it may be freed by the
+   time the next one needs the number.
+3. **No `project.godot` display overrides.** The attempted `content_scale_mode` / `keyboard_shrinks_viewport`
+   overrides were dropped: the failing device never resizes its window at all, so nothing in the display
+   section changes what that device does, and Godot's Android defaults are already sane. Leaving them out
+   keeps the project file a smaller diff to review.
+
+**Verified.** Headless: the new UI case passes with the platform reporting no keyboard height at all -
+the headless `DisplayServer` is exactly the broken phone's situation, 0 forever - and the field is still
+scrolled above the assumed keyboard line. `tools/run_checks.sh` as a whole: see the release note for the
+run this ships in.
+
+**Still unproven.**
+
+- 420 design pixels is a guess at a typical phone keyboard (roughly a quarter of a 1920-tall viewport).
+  Whether it is the right number on the failing phone can only be answered on the device (OI-01's
+  matrix); if the field still hides, that one constant is the knob.
+- Whether the measured path ever fires on the broken phone (i.e. whether the window truly never resizes
+  there) is unobserved; the assumed path is what carries the fix if it does not.
+
+*Superseded by the entry below: the field was still hidden, and the assumption turned out not to be the
+problem.*
+
+
+## Commit: *Give the field somewhere to scroll to* (OI-33, second report)
+
+**Why this one now.** The keyboard fix came back reported broken a second time: on the phone the relay
+field on Settings is still under the keyboard. Instead of changing the number again, the screen was
+measured headless at a phone-shaped viewport with a scratch scene, and the numbers said this fix could
+never have worked there - for two reasons, neither of which was the keyboard height.
+
+**What it does.**
+
+- `ScreenBase` builds a spacer at the end of `column` (`KeyboardHeadroom`) and sizes it while a field holds
+  focus (`_set_keyboard_headroom`). It is the content that was missing *below* the field: a `ScrollContainer`
+  clamps `scroll_vertical` to `content - container`, so a field with nothing under it cannot be lifted at all.
+- The height the scroll uses is decided in one place, `_keyboard_coverage()`, best source first: a stated
+  height (`forced_keyboard_height`), a window that already shrank for the IME (then nothing is subtracted -
+  its bottom already clears the keyboard), a height the platform reports, and otherwise a fraction of the
+  viewport actually in use (`KEYBOARD_FALLBACK_FRACTION` 0.42, floor `KEYBOARD_FALLBACK_MIN_HEIGHT` 420) and
+  only on a platform that can have an IME. On a desktop the answer is 0 and nothing scrolls.
+- Reported and measured heights are converted device px -> design px (`_design_scale`, `_device_to_design`)
+  before they meet control rectangles, because `canvas_items` stretch scales by `min(window / base viewport)`.
+- `_scroll_above_keyboard()` aims at the keyboard line - `viewport bottom - coverage`, plus
+  `KEYBOARD_SCROLL_MARGIN` - instead of nudging away from a value the clamp has already pinned, and tracking
+  ends when the focused field loses focus, which is what puts the spacer away too.
+- `tests/ui_checks.gd::_check_keyboard_scrolls_the_focused_field_above_it()` was rewritten (see the
+  decisions). `_collect_scripts()` stopped walking `android/` - the build template Godot extracts on a gradle
+  export, which carries the engine's own instrumented test scripts and cannot compile outside an engine
+  build - and `tmp/`.
+
+**Decisions made, and the alternatives.**
+
+1. **Give the column headroom rather than hunt for the true keyboard height.** Alternative: keep tuning the
+   assumed number. Rejected: measured at 1080x2400 the settings column offers 552 px of lift and the relay
+   field cannot pass y=1930, so any keyboard taller than ~470 px is unreachable whatever the number says.
+   Review: the spacer is scrollable empty space if a player swipes to the very bottom *while editing*, and
+   sizing it to the shortfall rather than to the whole keyboard is the alternative if that reads badly.
+2. **Gate the fallback on `OS.get_name()` Android/iOS.** Alternative: assume a keyboard everywhere, which is
+   what v0.2.2 did. Rejected: it made every desktop scroll for an IME that does not exist, and it is what let
+   the old check look green while the fix did nothing. There is no engine query for this -
+   `DisplayServer.is_virtual_keyboard_supported()` is not in this engine build (the parser rejects the call),
+   so the platform name is what gets asked (ADR-0013).
+3. **Subtract nothing when the window already shrank.** Alternative: keep the old `max(reported, measured)`
+   rule. Rejected: when the platform moves the viewport itself, subtracting again moves the field twice the
+   distance it needs. Review: unobserved on the failing phone, so this one is reasoned rather than measured.
+4. **The check states the keyboard height itself** (`ScreenBase.forced_keyboard_height`, a static override)
+   rather than reading the constant the fix assumes. Alternative: keep asserting against
+   `KEYBOARD_FALLBACK_FRACTION`. Rejected: that is the circularity that made the previous case unkillable, at a
+   1920x1920 headless viewport where the assumption and the assertion landed on the same pixel. Review: it is a
+   public static on a widget base class, which anyone could set by accident.
+5. **The check resizes the root window to 1080x2400 and puts it back.** Alternative: run at the headless square.
+   Rejected: 2400 design px is the viewport this bug is about, and at 1920 the clamp looks harmless.
+
+**Verified.** `tools/run_checks.sh` ends `ALL CHECKS PASSED`, `RUN_CHECKS_EXIT=0`: LINT OK, SCHEMA LINT OK (96),
+engine 336, relay 192, tls 17, `PASS [ui] 310 checks` (14 of them this case), l10n 9, no `SCRIPT ERROR` or
+`Parse Error`. Killability was tested by hand: with the `_set_keyboard_headroom()` call commented out, three of
+the four heights fail red -
+
+```
+FAIL [ui] the relay field clears a 1000 px keyboard on a (1080, 2400) phone
+          (field bottom 1930 vs keyboard top 1400 (scroll 552, viewport 2400))
+```
+
+- the same three pass at the same viewport with the spacer in place;
+- the 420 px case passed even *without* it, for the reason it always had: at max scroll the field lands at 1930
+  and a 420 px keyboard's line is 1980, which is why the old pair of assertions could not have caught this;
+- the desktop half asserts `scroll_vertical == 0` for a focused field, so the fallback cannot come back as a
+  phantom scroll.
+
+**Still unproven.**
+
+- 0.42 of the viewport is what phone IMEs measure in general, not what *this* phone's IME measures, and whether
+  the window-resize path ever fires there is still unobserved.
+- The Android half has not been tested on the device. `export_presets.cfg` now has
+  `gradle_build/use_gradle_build=true` and `gradle_build/target_sdk=34` (Android 15+ enforces edge-to-edge from
+  targetSdk 35, where the manifest's `adjustResize` is a no-op), and that export now builds: from a tree with no
+  `android/` at all, `tools/build_android.sh` installed the Gradle build template and produced
+  `build/android-debug.apk`, which `aapt2 dump badging` reads as `app.escapetours` versionCode 3 / `0.2.2`,
+  minSdk 24, **targetSdk 34**, and whose manifest carries `windowSoftInputMode=adjustResize` with
+  `resizeableActivity=true`. The phone still has the older targetSdk 36 build on it: a Fairphone 6 appeared on
+  `adb devices` and left the USB bus before `adb install` could run, so nothing here has been observed on
+  hardware. `tools/device_keyboard_check.sh` is the adb half that measures what this entry assumes - the viewport
+  Godot scales into, the installed APK's `targetSdk`, and the IME height in design pixels - verified here against
+  a stub adb and against Godot's own viewport measurements (1080x2400 -> 1080x2400 design px, 1440x3120 ->
+  1080x2340, 2400x1080 -> 4267x1920), with only a real phone missing from it.
+- Safe-area insets are a roughness next to this: `SafeArea` *replaces* the designed 48 px bottom margin with the
+  inset, so on a phone that reports none the scroll container reaches the true bottom of the viewport and there
+  is no built-in clearance under the last row at all. Left alone here; worth its own decision.
+- Whether the spacer's empty room reads as a bug to a player who scrolls to the bottom mid-edit has only been
+  seen in numbers.
+
+
+## Commit: *Compile the iOS export on an Apple runner* (OI-04, part)
+
+**For review.** OI-04 closes with "an iOS export preset plus a decision on which sensors iOS will
+actually serve in v1". Only the export half can be built without an Apple account, so this entry does
+that half and leaves the sensor decision where it was.
+
+**What it does.**
+
+- `export_presets.cfg` gains the `iOS` preset: bundle id `app.escapetours`, version `0.2.2` / code 3 kept
+  in sync with `application/config/version` (ADR-0015), `min_ios_version` 14.0, iPhone only, arm64,
+  `export_project_only=true`, `include_filter="*.json"` for the same reason the Android preset names it.
+- The plist keys `PermissionFlow` declares are declared there: `NSCameraUsageDescription` through Godot's
+  own `privacy/camera_usage_description` - with its Danish row, which the export writes into
+  `da.lproj/InfoPlist.strings` - and `NSLocationWhenInUseUsageDescription` through
+  `application/additional_plist_content`, because this engine build has no preset option for location.
+- `tools/build_ios.sh` exports it, writes `build/ios/.gdignore`, and on macOS compiles the project for the
+  iOS simulator with `CODE_SIGNING_ALLOWED=NO`. Anywhere else it stops after the export and says so.
+- `.github/workflows/ios.yml` runs that on `macos-14` with the same pinning as the other two workflows:
+  the macOS editor binary by sha256, the templates by sha256 with only `templates/ios.zip` unpacked,
+  `SKIP_CHECKS=1` because `ci.yml` already ran the suite.
+- `tests/engine_checks.gd` gained `_check_platform_declarations()` - 13 checks: every Android manifest
+  entry and every iOS plist key `PermissionFlow` names must appear in the preset that ships, both presets
+  must report `App.app_version()`, and the iOS preset must carry a bundle id, a team id and an
+  `.xcode.project` export path.
+
+**The choices, and what was not taken.**
+
+- *An unsigned simulator build.* A device build or an `.ipa` needs a real team id, a certificate and a
+  provisioning profile, none of which exist here. The alternative - export the project and compile
+  nothing - would not have caught a broken template, a bad plist or a missing simulator slice.
+- *A path-filtered trigger.* Apple minutes cost ten times Linux minutes, and the native compile depends
+  on the preset, the project settings and the plugins; a `.gd` change lands in the `.pck`, which the Linux
+  suites already run. The alternative was running it on every push.
+- *Outside `release.yml`.* The gate on a tag stays `ci.yml`, so an Apple runner can never hold back an
+  APK or the relay image. The alternative was a release that fails because a Mac image was slow.
+- *A placeholder team id in the preset* rather than a secret: with `export_project_only=true` it is never
+  consulted for a simulator build, and the engine refuses an empty one outright.
+
+**Verified, on Linux.** `SKIP_CHECKS=1 tools/build_ios.sh` exported `build/ios/escape-tours.xcode.xcodeproj`
+(441 MB) and exited 0 with the "not macOS" message. In the export: `escape-tours.xcode-Info.plist` carries
+`NSCameraUsageDescription`, `NSLocationWhenInUseUsageDescription` and `UIRequiredDeviceCapabilities: wifi`;
+the Danish camera sentence is in `da.lproj/InfoPlist.strings`; `project.pbxproj` reads
+`PRODUCT_BUNDLE_IDENTIFIER = app.escapetours` and `IPHONEOS_DEPLOYMENT_TARGET = 14.0`; the scheme
+`escape-tours.xcode` is shared. `tools/run_checks.sh` ends `ALL CHECKS PASSED` with `PASS [engine] 352
+checks` (13 of them these), `PASS [ui] 310`, no `SCRIPT ERROR` or `Parse Error`. `bash -n` clean on
+`build_ios.sh`, `build_android.sh` and `device_keyboard_check.sh`; all three workflows parse as YAML; the
+pinned macOS digest is the sha256 of the downloaded 161 MB release asset.
+
+**Still unproven.** The Apple half entirely: `xcodebuild` has never compiled this project, so simulator
+slice coverage, the renderer the simulator picks and the artifact upload are untested - the first run of
+`ios.yml` is the test. `plutil`, `shasum -a 256` and `-derivedDataPath` are written from documentation.
+And the placeholder team id stays one until someone with an Apple account puts the real id in the preset
+and boots this onto a phone.
+

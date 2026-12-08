@@ -37,8 +37,15 @@ when in doubt, ask.
 ## Where things live
 
 - CI: `.github/workflows/ci.yml` (checks), `.github/workflows/release.yml`
-  (tag-driven: APK + GHCR image + GitHub release). See
-  `docs/ops/ci_and_releases.md`.
-- Engine pinned to Godot 4.6.3-stable by sha256 in three places (both
-  workflows and `services/ops/docker/Dockerfile`); bump them together.
+  (tag-driven: APK + GHCR image + GitHub release) and `.github/workflows/ios.yml`
+  (Apple runner: iOS export plus an unsigned simulator compile; path-filtered and
+  deliberately outside the release gate). See `docs/ops/ci_and_releases.md`.
+- Engine pinned to Godot 4.6.3-stable by sha256 in four places (`ci.yml`,
+  `release.yml`, `ios.yml` and `services/ops/docker/Dockerfile`); bump them
+  together. `ios.yml` pins the macOS editor binary as `GODOT_MACOS_SHA256` and
+  shares `TEMPLATES_SHA256` with `release.yml`.
 - Full headless suite: `tools/run_checks.sh` (this is what CI runs).
+- Export presets carry the platform declarations the permission layer promises
+  (`PermissionFlow` in `platform/sensors/permissions.gd`); `tests/engine_checks.gd`
+  fails when a preset stops declaring one, so an Android manifest entry or an iOS
+  `Info.plist` key is never added in only one place.

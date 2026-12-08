@@ -19,12 +19,14 @@ fills in when they want an idea worked through.
 ### OI-01 - Android debug builds exist; a phone has never run one, and iOS does not
 
 The `Android` preset exists and `tools/build_android.sh` produces `build/android-debug.apk`
-(minSdk 24, targetSdk 36, package `app.escapetours`, versionCode 2 / versionName `0.2.0` from
+(minSdk 24, targetSdk 34, package `app.escapetours`, versionCode 3 / versionName `0.2.2` from
 `application/config/version`, OI-13), gated on `tools/run_checks.sh` and signed with the debug
-keystore Godot generates; `apksigner verify --min-sdk-version 24` passes on v2+v3. What remains is
-everything that needs hardware: no phone has run the build, so "Android first" is still untested on
-a device, and iOS is still a plan (OI-04). The debug APK also carries `tests/` and `tools/`
-(OI-18) and is not release-signed.
+keystore Godot generates; `apksigner verify --min-sdk-version 24` passes on v2+v3. It is a real
+Gradle build now, and the script installs the Android build template when a tree does not have one -
+that was the reason a headless export could not run at all on 2026-12-08 (see
+docs/ops/running_locally.md). What remains is everything that needs hardware: no phone has run the
+build, so "Android first" is still untested on a device, and iOS is still a plan (OI-04). The debug
+APK also carries `tests/` and `tools/` (OI-18) and is not release-signed.
 
 *Close it:* `adb install -r build/android-debug.apk` on a device and the OI-21 matrix, then an iOS
 preset and a release signing path.
@@ -50,11 +52,17 @@ accuracy. Until then no story claim about location gameplay is verified **on a p
 
 ### OI-04 - iOS is a plan, not a path
 
-`ios/plugins/` is empty, the plist keys are listed in a doc, and `IosSensorProvider` has never run.
-Steps (`ACTIVITY_RECOGNITION` on Android) have no iOS equivalent documented.
+`ios/plugins/` is empty and `IosSensorProvider` has never run. Steps (`ACTIVITY_RECOGNITION` on Android)
+have no iOS equivalent documented. The export half has landed since: the `iOS` preset in
+`export_presets.cfg` exports an Xcode project (bundle id `app.escapetours`, iOS 14 minimum, iPhone only,
+team id a placeholder), its `Info.plist` carries the `NSLocationWhenInUseUsageDescription` and
+`NSCameraUsageDescription` keys `PermissionFlow` declares - checked against it by
+`tests/engine_checks.gd` - and `.github/workflows/ios.yml` compiles the exported project for the iOS
+simulator, unsigned, on an Apple runner. No iOS build has ever run on a device.
 
-*Close it:* an iOS export preset plus a decision on which sensors iOS will actually serve in v1, and
-a `Capabilities` run on a device.
+*Close it:* the sensor decision - which sensors iOS will actually serve in v1, which is what
+`ios/plugins/` and `IosSensorProvider` exist for - a real team id plus a build that boots on a phone, and
+a `Capabilities` run on that phone.
 
 ## Group play
 
@@ -193,6 +201,52 @@ baseline commit of the verified batch, so a change is a diff and a regression ca
 *Close it:* a pipeline that runs `tools/run_checks.sh` on every change and `tools/net_smoke.sh` on any
 change under `net/`, with `$GODOT` pinned to the engine version the project is tested against
 (ADR-0010, ADR-0013), and a remote the repository is pushed to so that pipeline has somewhere to run.
+
+### OI-33 - the on-screen keyboard still covers the field on at least one phone
+
+Three attempts, and measuring the screen is what found it. The v0.2.1 fix scrolled the focused field
+above `DisplayServer.virtual_keyboard_get_height()`; on the phone this was reported from that height is
+0 with the keyboard open and the window never resizes (Godot issue #66303: the Android path does not
+honour the engine's own resize setting), so the scroll never ran. The v0.2.2 fix measured the window
+shrink and otherwise assumed 420 design pixels - and the field stayed under the keyboard anyway, for
+two reasons nothing in the code said out loud:
+
+- **No headroom.** The relay field is the last editable row of the Settings column, and a
+  `ScrollContainer` clamps `scroll_vertical` to `content height - container height`: scrolling can only
+  ever bring the *end of the content* to the *bottom of the viewport*. Measured at a 1080x2400 viewport
+  the settings column offered 552 px of lift, the relay field could not be raised above y=1930, and a
+  1100 px keyboard needed it at y=1300 - 630 px of lift. No keyboard height, right or wrong, fixes that
+  shape. `ScreenBase` now keeps a spacer under the column while a field is focused
+  (`_set_keyboard_headroom`), sized like the keyboard, so the clamp always has more room than the field
+  needs.
+- **The wrong height, in the wrong units.** 420 was reasoned as "a quarter of a 1920-tall viewport", but
+  `stretch/aspect=expand` makes a modern phone's viewport 2400 design px tall and its IME 40-45% of
+  that; judged against 420 the overflow test found nothing to fix and did nothing at all. The fallback
+  is `KEYBOARD_FALLBACK_FRACTION` (0.42 of the viewport actually in use), never below 420, and only on a
+  platform that can have an IME (`OS.get_name()` Android/iOS) - desktop no longer scrolls for a keyboard
+  that is not there. Reported and measured heights are converted device px -> design px, because
+  `canvas_items` stretch scales by `min(window / base viewport)`: 1.0 on a 1080-wide phone, 1.33 on a
+  1440-wide one.
+
+`tests/ui_checks.gd::_check_keyboard_scrolls_the_focused_field_above_it()` is no longer allowed to use
+the number the fix assumes - the v0.2.2 case asserted against its own assumption at a 1920x1920 headless
+viewport where the two landed on the same pixel, so it could not have failed. It states the keyboard
+height through `ScreenBase.forced_keyboard_height` (420 / 700 / 1000 / 1100 px), runs Settings at a
+1080x2400 phone shape, and asserts too that a platform with no on-screen keyboard scrolls nothing.
+Commenting the spacer back out makes 700, 1000 and 1100 fail with
+`field bottom 1930 vs keyboard top 1400 (scroll 552)` - the shape of the original bug, now a red check.
+
+*Still unproven:* 0.42 is a measurement of phone IMEs in general, not of *this* phone, and whether the
+window-resize path ever fires on the failing device is still unobserved. The export with
+`gradle_build/use_gradle_build=true` and `gradle_build/target_sdk=34` has been built since - the APK on
+this machine is targetSdk 34 with `adjustResize` in its manifest - but the APK *on the phone* is the older
+targetSdk 36 one, and it has to be replaced before that device says anything about this version (OI-01's
+matrix). `tools/device_keyboard_check.sh` is how those numbers get read off the phone rather than argued
+about: the viewport Godot scales into, the installed APK's `targetSdk`, and the IME height in design pixels.
+This is deferred rather than blocked: the targetSdk 34 APK is built and sitting in `build/`, and the phone
+left USB before `adb install` could run. On the next device it is three steps - `adb install -r
+build/android-debug.apk`, focus the relay field in Settings, then `tools/device_keyboard_check.sh` - and
+the number to compare against is 0.42 of the viewport, 1008 design px at 1080x2400.
 
 ## Closed recently, so the history is not lost
 

@@ -22,7 +22,7 @@ SCHEMA LINT OK (84 checks)                content/schema/*.schema.json still say
                                           StoryValidator, StoryConditions, AnswerChecker,
                                           PuzzleRegistry, Catalog, LocalStoryStore and AppVersion do,
                                           and the fixtures prove both
-PASS  [engine] 332 checks                 geo math and its inverse, targets, every answer
+PASS  [engine] 352 checks                 geo math and its inverse, targets, every answer
                                           method, story loading in en+da, a full playthrough,
                                           a blocked gate plus its fallback, save/resume, the
                                           save shape - migration, refusal of a newer or broken
@@ -33,15 +33,19 @@ PASS  [engine] 332 checks                 geo math and its inverse, targets, eve
                                           refusals, a mounted story pack whose file went away
                                           mid-session, app versions and what each refusal
                                           offers instead, group facts applied to a runtime,
-                                          and the rolling run log a crash still leaves behind
-PASS  [relay] 167 checks                  room lifecycle, host handover, late joiners,
+                                          the export presets' declarations - every permission
+                                          `PermissionFlow` names is in the Android manifest and
+                                          every iOS Info.plist usage description is in the iOS
+                                          preset - and the rolling run log a crash still leaves
+                                          behind
+PASS  [relay] 192 checks                  room lifecycle, host handover, late joiners,
                                           rate limits, answers never relayed, cursor ownership
                                           (a member cannot move the group), the group-protocol
                                           handshake, a host that stops answering a request losing
                                           the room, who in the room cannot play the story, the
                                           reconnect schedule a dropped phone follows, and a
                                           measured full-room burst
-PASS  [ui] 286 checks                     every script compiles, every screen builds,
+PASS  [ui] 310 checks                     every script compiles, every screen builds,
                                           the Create button works, puzzles answer correctly,
                                           a member who cannot play the host's story ends on
                                           the problem screen with the reason and an offer, a
@@ -60,7 +64,10 @@ PASS  [ui] 286 checks                     every script compiles, every screen bu
                                           gave up on a room is offered that room or the join
                                           screen, and the play screen's debug sensor panel
                                           moves the position a gate measures without leaving
-                                          the story
+                                          the story, and a field being edited is lifted clear of
+                                          an on-screen keyboard stated at 420, 700, 1000 and 1100
+                                          px on a phone-shaped viewport - while a platform with
+                                          no keyboard scrolls nothing at all
 PASS  [l10n] 9 checks                     CSV imported, en+da resolve, every tr() key has a
                                           row in both languages, no row is empty, a
                                           formatted string asks for the same placeholders in
@@ -374,7 +381,11 @@ has no entry.
   states the plugin API the wrapper expects. `-- --real-sensors` only proves the app degrades honestly.
   The PC debug sensor inputs (section 5) prove the gate maths, the readouts and the fallback path; they
   do not exercise a phone, and they do not close OI-02.
-- Export presets for Android/iOS: none exist yet, so nothing here has ever run on a phone (OI-01).
+- The Android preset builds a signed debug APK (`tools/build_android.sh`) and the iOS preset exports an
+  Xcode project that CI compiles for the simulator unsigned (`tools/build_ios.sh`,
+  `.github/workflows/ios.yml`); no build has ever been installed on a phone, which is where OI-01, OI-02
+  and OI-21 all still live. A device build, an archive and an App Store submission need an Apple account,
+  a signing identity and a provisioning profile that no runner here has (OI-04).
 - A `.pck` story pack: the JSON half of the download path is proven by `tools/download_smoke.sh`, the
   pack half has no fixture and nothing can build one yet (OI-27).
 - A hosted relay: `services/` is an empty placeholder, so the relay you test against is the one you
