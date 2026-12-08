@@ -592,3 +592,12 @@ slice coverage, the renderer the simulator picks and the artifact upload are unt
 And the placeholder team id stays one until someone with an Apple account puts the real id in the preset
 and boots this onto a phone.
 
+**What the first run said (8 December 2026).** It ran, and the guess about runners was the wrong one:
+`ios.yml` asked for `macos-14`, which left the GitHub Actions image list on 2 November 2026, so the job was
+cancelled roughly a second after being queued - `conclusion: cancelled`, no steps, no log to read. The
+`ci.yml` run on the same push was green, which is the part that was worth proving: the 13 new preset checks
+pass on a clean checkout, not just against this machine's `build/` directory. The label is now `macos-15`,
+the older of the two images still offered, because the preset deploys to iOS 14 and the Godot 4.6 iOS
+template predates the Xcode generation `macos-26` carries. Everything in the paragraph above is still
+unproven - a cancelled job proved nothing about the export, only about the runner label.
+

@@ -382,8 +382,9 @@ has no entry.
   The PC debug sensor inputs (section 5) prove the gate maths, the readouts and the fallback path; they
   do not exercise a phone, and they do not close OI-02.
 - The Android preset builds a signed debug APK (`tools/build_android.sh`) and the iOS preset exports an
-  Xcode project that CI compiles for the simulator unsigned (`tools/build_ios.sh`,
-  `.github/workflows/ios.yml`); no build has ever been installed on a phone, which is where OI-01, OI-02
+  Xcode project that CI is set up to compile for the simulator unsigned (`tools/build_ios.sh`,
+  `.github/workflows/ios.yml` - that job has not produced a build yet, so the compile is still a claim);
+  no build has ever been installed on a phone, which is where OI-01, OI-02
   and OI-21 all still live. A device build, an archive and an App Store submission need an Apple account,
   a signing identity and a provisioning profile that no runner here has (OI-04).
 - A `.pck` story pack: the JSON half of the download path is proven by `tools/download_smoke.sh`, the

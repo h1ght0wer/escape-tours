@@ -11,9 +11,11 @@ when they run.
 | push of a `v*` tag | `release.yml` | The same checks first (`ci.yml` as a reusable workflow), then, only if they pass: builds the Android debug APK with `tools/build_android.sh`, builds and pushes the relay image to GHCR, and creates a GitHub release carrying the APK. |
 | push to `main` or a pull request that touches the export half, manual dispatch | `ios.yml` | On an Apple runner: exports the iOS preset to an Xcode project and compiles it for the iOS simulator, unsigned. Path-filtered and not part of the release gate - see "The iOS job". |
 
-The engine is pinned by sha256 in both workflows (`GODOT_SHA256`) and in
+The engine is pinned by sha256 in all three workflows and in
 `services/ops/docker/Dockerfile`; the export templates are pinned by
-`TEMPLATES_SHA256` in `release.yml`. Bumping the engine means updating all of
+`TEMPLATES_SHA256` in `release.yml` and reused by `ios.yml`, which pins the
+macOS editor binary separately as `GODOT_MACOS_SHA256` because it is a different
+asset of the same release. Bumping the engine means updating all of
 them together - a mismatched digest fails the run rather than importing a
 different engine than the tests ran against.
 
@@ -27,7 +29,11 @@ signature, not a phone.
 
 ## The iOS job
 
-`ios.yml` runs on `macos-14`. It downloads the pinned macOS editor binary (`GODOT_MACOS_SHA256`, the
+`ios.yml` runs on `macos-15` - not `macos-14`, which left the GitHub Actions image list on 2 November
+2026, and not `macos-26`, because this preset deploys to iOS 14 and the Godot 4.6 iOS template predates
+the Xcode generation that image carries. Asking for a retired image does not fail loudly: the job is
+cancelled a second after it is queued, with no steps and no log. It downloads the pinned macOS editor
+binary (`GODOT_MACOS_SHA256`, the
 digest of `Godot_v4.6.3-stable_macos.universal.zip`) and the same pinned export templates as
 `release.yml`, but unpacks only `templates/ios.zip` and `templates/version.txt` - the iOS export needs
 nothing else out of a 1.2 GB archive - and then runs `tools/build_ios.sh`, which does two things:
@@ -56,6 +62,16 @@ Two choices worth keeping:
   `workflow_dispatch` runs it regardless of what changed.
 - **Outside the release gate.** `release.yml` does not depend on this job. A red Apple runner must not
   be able to hold back an Android APK or the relay image; the gate on a tag is `ci.yml`.
+
+### The first run
+
+The push that added this workflow also showed what it does not do yet. On `8a9abdf`: `ci.yml` green
+(`checks` job, all five headless suites), `ios.yml` **cancelled a second after it was queued** - zero
+steps, no log - because it asked for `macos-14`, an image retired in November 2026. A job whose runner
+label no longer exists never reaches a step, so the symptom is a cancelled run rather than an error in a
+log; `macos-15` is the label that reaches one. The Apple half is still what it was: unproven until that
+label gets a runner, and the artifact, the plist summary and `xcodebuild` itself should be read in the
+first green run rather than assumed from here.
 
 ## One-time GitHub setup
 

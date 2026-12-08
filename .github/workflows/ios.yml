@@ -50,7 +50,13 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: macos-14
+    # macos-14 (Sonoma) left the GitHub Actions image list on 2 November 2026; a job that asks for it is
+    # cancelled about a second after it is queued, with no steps and no log - which is exactly how the
+    # first run of this workflow ended. macOS 15 is the older of the two images still offered, kept over
+    # macOS 26 because this preset deploys to iOS 14 and the Godot 4.6 iOS template predates the Xcode 26/27
+    # generation; the job prints `xcodebuild -version` so the runner's Xcode is on the record, and the label
+    # to move to when macOS 15 goes is `macos-26`.
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
