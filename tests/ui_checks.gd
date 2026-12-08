@@ -33,6 +33,7 @@ func _ready() -> void:
 	_check_screen_scenes()
 	App.bootstrap(container)
 	Session.team_event.connect(_collect_team)
+	await _check_keyboard_scrolls_the_focused_field_above_it()
 	_check_navigation()
 	_check_host_screen()
 	await _check_group_refusal()
@@ -85,6 +86,14 @@ func _check_scripts_compile() -> void:
 	checks.check("every script parses and compiles", broken.is_empty(), ", ".join(broken))
 
 
+## Directories that hold no source of this project. `android/` is the Android build template Godot
+## extracts when a gradle export runs (gitignored, regenerated on every export, and it carries the
+## engine's own instrumented test scripts, which cannot compile outside an engine build); `tmp/` is
+## scratch. Both were turning `tools/run_checks.sh` red for reasons that have nothing to do with
+## the app - the check is about the scripts this project ships.
+const SKIPPED_SOURCE_DIRS: PackedStringArray = ["android", "tmp"]
+
+
 func _collect_scripts(path: String, found: PackedStringArray) -> void:
 	var dir := DirAccess.open(path)
 	if dir == null:
@@ -94,7 +103,7 @@ func _collect_scripts(path: String, found: PackedStringArray) -> void:
 	var entry := dir.get_next()
 	while entry != "":
 		if dir.current_is_dir():
-			if not entry.begins_with("."):
+			if not entry.begins_with(".") and not SKIPPED_SOURCE_DIRS.has(entry):
 				_collect_scripts(path + entry + "/", found)
 		elif entry.ends_with(".gd"):
 			found.append(path + entry)
@@ -191,6 +200,116 @@ func _check_navigation() -> void:
 
 	_check_play_screen()
 	_check_complete_and_problem()
+
+
+## OI-33: the Android on-screen keyboard covers the field being edited, and the dev-only relay
+## field on Settings is the one that gets covered. It is the last editable row of a single
+## scrollable column, and a ScrollContainer can only ever bring the *end of its content* to the
+## bottom of the viewport. Measured before this was fixed, at a 1080x2400 phone-shaped viewport:
+## the settings column offered 552 px of lift where a 1100 px keyboard needed 630, and the fix's
+## assumed 420 px keyboard made it conclude there was nothing to fix at all.
+##
+## So the check states the keyboard height itself (`ScreenBase.forced_keyboard_height`) across the
+## range a phone IME measures, and runs the screen at a phone shape instead of the headless square.
+## The v0.2.2 version asserted against the same constant the fix assumed, at a 1920x1920 viewport
+## where the numbers happened to land to the pixel, so it could not have failed. Headless is also
+## not a platform `ScreenBase` believes can have a keyboard, which makes the desktop half provable:
+## focusing a field there must scroll nothing.
+const PHONE_SHAPE := Vector2i(1080, 2400)
+const KEYBOARD_HEIGHTS: Array[int] = [420, 700, 1000, 1100]
+
+
+func _check_keyboard_scrolls_the_focused_field_above_it() -> void:
+	OS.set_environment("ESCAPE_TOURS_SERVER", "ws://127.0.0.1:1")
+	var root := get_tree().root as Window
+	var window_was := root.size
+	root.size = PHONE_SHAPE
+	for _frame in range(4):
+		await get_tree().process_frame
+
+	App.open_settings()
+	var settings := Router.current_screen() as ScreenBase
+	if settings == null:
+		checks.check("settings opens for the keyboard check", false, Router.load_error)
+		_finish_keyboard_check(root, window_was)
+		return
+
+	var scroll := _settings_scroll(settings)
+	var field := settings.get("name_field") as LineEdit
+	var low_field := settings.get("relay_field") as LineEdit
+	checks.check("settings exposes a text field to focus", field != null, str(field))
+	if field == null:
+		_finish_keyboard_check(root, window_was)
+		return
+
+	# Nothing on this machine has an on-screen keyboard, so nothing may be invented for it: a
+	# focused field stays exactly where it was put. Without this half the fallback would quietly
+	# become a scroll on every desktop the app runs on.
+	field.grab_focus()
+	for _frame in range(20):
+		await get_tree().process_frame
+	checks.check(
+		"a platform with no on-screen keyboard scrolls nothing for a focused field",
+		scroll.scroll_vertical == 0,
+		"scroll_vertical %d" % scroll.scroll_vertical
+	)
+
+	# The same screen again as a phone, with the keyboard height stated rather than guessed.
+	for height: int in KEYBOARD_HEIGHTS:
+		ScreenBase.forced_keyboard_height = height
+		var line := float(get_viewport().get_visible_rect().size.y) - float(height)
+		if low_field != null:
+			low_field.grab_focus()
+			for _frame in range(40):
+				await get_tree().process_frame
+			var bottom := low_field.get_global_rect().end.y
+			checks.check(
+				"the relay field clears a %d px keyboard on a %s phone" % [height, PHONE_SHAPE],
+				bottom <= line,
+				"field bottom %.0f vs keyboard top %.0f (scroll %d, viewport %.0f)" % [
+					bottom, line, scroll.scroll_vertical,
+					get_viewport().get_visible_rect().size.y,
+				]
+			)
+			checks.check(
+				"...and it was lifted for real, not left under it",
+				scroll.scroll_vertical > 0,
+				"scroll_vertical %d" % scroll.scroll_vertical
+			)
+
+		field.grab_focus()
+		for _frame in range(20):
+			await get_tree().process_frame
+		var top_bottom := field.get_global_rect().end.y
+		checks.check(
+			"the name field clears a %d px keyboard too" % height,
+			top_bottom <= line,
+			"field bottom %.0f vs keyboard top %.0f" % [top_bottom, line]
+		)
+
+	if low_field == null:
+		checks.check("note: dev tools off, so only the top field was proven", true, "")
+
+	_finish_keyboard_check(root, window_was)
+
+
+func _finish_keyboard_check(root: Window, window_was: Vector2i) -> void:
+	ScreenBase.forced_keyboard_height = 0
+	OS.set_environment("ESCAPE_TOURS_SERVER", "")
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null:
+		focused.release_focus()
+	# Leave the window, and the app, as the checks that run after this one expect to find them.
+	root.size = window_was
+	App.enter_menu()
+
+
+func _settings_scroll(screen: ScreenBase) -> ScrollContainer:
+	for child in screen.content.get_children():
+		if child is ScrollContainer:
+			return child as ScrollContainer
+	# The scroll container is the screen's own; reach it through the skeleton the base built.
+	return screen._scroll_container
 
 
 func _check_play_screen() -> void:

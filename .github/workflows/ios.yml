@@ -1,0 +1,138 @@
+# The iOS half of CI: an Apple runner exports the iOS preset and compiles the exported Xcode project
+# for the iOS simulator, unsigned. That answers the one question a Linux machine cannot - does the
+# native export still compile - while a real device build stays what it has been: an Xcode or fastlane
+# job on a machine with an Apple Developer account, a signing identity and a provisioning profile
+# (OI-01, OI-04). The team id in export_presets.cfg is a placeholder for exactly this reason, and
+# CODE_SIGNING_ALLOWED=NO is what lets a runner with no identity still build the app.
+#
+# Two deliberate choices. It is path-filtered: the native compile only depends on the preset, the
+# project settings, the plugins and this pipeline, while a GDScript change is compiled into the .pck
+# and is exercised by ci.yml's check suites - Apple runner minutes cost ten times a Linux minute, so
+# they are spent where they can actually fail. And it is not wired into release.yml: a flaky Apple job
+# must not be able to block an Android APK or the relay image, and the gate on a tag is ci.yml.
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'export_presets.cfg'
+      - 'project.godot'
+      - 'ios/**'
+      - 'platform/**'
+      - 'tools/build_ios.sh'
+      - 'tools/run_checks.sh'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'export_presets.cfg'
+      - 'project.godot'
+      - 'ios/**'
+      - 'platform/**'
+      - 'tools/build_ios.sh'
+      - 'tools/run_checks.sh'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Keep the version in sync with ci.yml, release.yml and services/ops/docker/Dockerfile. The digests
+  # are GitHub release asset digests: the macOS universal binary, and the export templates tpz.
+  GODOT_VERSION: 4.6.3-stable
+  GODOT_MACOS_SHA256: 30630f3e9b11e10b35c1f90ba8814185dcec43fae1a48345159be7552c64bfe8
+  TEMPLATES_SHA256: 3fbe2c0e2dec9d537ab9ec97bcf8da91dcf23357fc51f67092dd068d839290a8
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show which Xcode this runner has
+        run: xcodebuild -version
+
+      - name: Restore the pinned Godot binary
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.godot-bin
+          key: godot-macos-${{ env.GODOT_VERSION }}-${{ env.GODOT_MACOS_SHA256 }}
+
+      - name: Install the pinned Godot binary
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          # macOS has shasum, not sha256sum.
+          echo "${GODOT_MACOS_SHA256}  /tmp/godot.zip" | shasum -a 256 -c -
+          unzip -q /tmp/godot.zip -d /tmp/godot-app
+          # The macOS asset is a Godot.app bundle; the headless entry point is the binary inside it.
+          mkdir -p "${GITHUB_WORKSPACE}/.godot-bin"
+          install -m 0755 /tmp/godot-app/Godot.app/Contents/MacOS/Godot \
+            "${GITHUB_WORKSPACE}/.godot-bin/godot"
+          rm -rf /tmp/godot.zip /tmp/godot-app
+
+      - name: Restore the export templates
+        id: templates
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.godot-export-templates
+          key: templates-ios-${{ env.GODOT_VERSION }}-${{ env.TEMPLATES_SHA256 }}
+
+      - name: Install the export templates
+        if: steps.templates.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          echo "${TEMPLATES_SHA256}  /tmp/templates.tpz" | shasum -a 256 -c -
+          # The tpz is a zip with a templates/ prefix. Only the iOS half is needed here, so only that
+          # half is unpacked; Godot wants it flat under <data>/godot/export_templates/<ver>/.
+          unzip -q /tmp/templates.tpz 'templates/ios.zip' 'templates/version.txt' -d /tmp/tpz
+          mkdir -p "${GITHUB_WORKSPACE}/.godot-export-templates"
+          cp /tmp/tpz/templates/* "${GITHUB_WORKSPACE}/.godot-export-templates/"
+          rm -rf /tmp/templates.tpz /tmp/tpz
+
+      - name: Point the engine at the templates
+        run: |
+          set -euo pipefail
+          # Godot names the template directory with a dot: 4.6.3.stable, while the release asset uses
+          # a dash: 4.6.3-stable. Derive the directory name.
+          TEMPLATES_DIR="${GODOT_VERSION/-stable/.stable}"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          ln -sfn "${GITHUB_WORKSPACE}/.godot-export-templates" \
+            "$HOME/.local/share/godot/export_templates/$TEMPLATES_DIR"
+
+      - name: Export the Xcode project and build it for the iOS simulator
+        # SKIP_CHECKS=1: ci.yml runs the same suites on every push and pull request; paying for them
+        # again on an Apple runner buys nothing.
+        env:
+          GODOT: ${{ github.workspace }}/.godot-bin/godot
+          SKIP_CHECKS: "1"
+        run: tools/build_ios.sh
+
+      - name: Show what was built
+        run: |
+          set -euo pipefail
+          ls -l build/ios
+          app=$(find build/ios-derived -maxdepth 6 -name '*.app' -type d | head -1)
+          test -n "$app"
+          echo "simulator app: $app ($(du -sh "$app" | cut -f1))"
+          # The plist is the part that decides whether a phone asks politely (OI-04), so print it.
+          plutil -p build/ios/escape-tours.xcode/escape-tours.xcode-Info.plist \
+            | grep -E 'UsageDescription|UIDeviceFamily|UIRequiredDeviceCapabilities'
+          echo "simulator app: $app" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-app
+          path: build/ios-derived/**/*.app
+          if-no-files-found: error

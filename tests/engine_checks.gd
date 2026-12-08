@@ -24,6 +24,7 @@ func _ready() -> void:
 	_check_story_store_rules()
 	_check_provisional_packs()
 	_check_app_versions()
+	_check_platform_declarations()
 	_check_group_facts()
 	_check_debug_sensor_inputs()
 	await _check_run_logs()
@@ -482,6 +483,90 @@ func _check_app_versions() -> void:
 	checks.check_eq("a story this relay has never heard of is a different kind of refusal",
 		String(unknown.get("kind", "")), Session.REFUSAL_CATALOG)
 	checks.check("removing the fixture clears it", LocalStoryStore.remove("app_version_too_new"))
+
+
+## What the export presets promise a phone, checked against what the permission layer declares
+## (docs/sensors_and_permissions.md, OI-04). `PermissionFlow` owns the mapping from a gameplay
+## capability to the manifest entries and Info.plist keys the shipped app must carry; a preset that
+## does not declare them means the app never asks, and a gated clue silently falls back to
+## `manual_confirm`. Android's preset is the only source of its manifest. On iOS the keys arrive either
+## through Godot's own preset options or through `application/additional_plist_content` - the location
+## key is the second kind, because this engine build has no preset option for it. When an iOS sensor
+## plugin lands, the plist keys move into its `.gdip` and this check follows them there.
+const IOS_PLIST_FROM_PRESET_OPTION := {
+	"NSCameraUsageDescription": "privacy/camera_usage_description",
+	"NSMicrophoneUsageDescription": "privacy/microphone_usage_description",
+	"NSPhotoLibraryUsageDescription": "privacy/photolibrary_usage_description",
+}
+
+
+## The options block of the preset that exports for `platform`, flattened to a Dictionary.
+func _preset_options(cfg: ConfigFile, platform: String) -> Dictionary:
+	for section: String in cfg.get_sections():
+		if not section.begins_with("preset.") or section.ends_with(".options"):
+			continue
+		if String(cfg.get_value(section, "platform", "")) != platform:
+			continue
+		var options: Dictionary = {}
+		for key: String in cfg.get_section_keys(section):
+			options[key] = cfg.get_value(section, key)
+		var options_section: String = section + ".options"
+		for key: String in cfg.get_section_keys(options_section):
+			options[key] = cfg.get_value(options_section, key)
+		return options
+	return {}
+
+
+func _check_platform_declarations() -> void:
+	var cfg := ConfigFile.new()
+	var err := cfg.load("res://export_presets.cfg")
+	checks.check_eq("export_presets.cfg loads for the platform declaration checks", err, OK)
+	if err != OK:
+		return
+
+	var android: Dictionary = _preset_options(cfg, "Android")
+	var ios: Dictionary = _preset_options(cfg, "iOS")
+	checks.check("an Android export preset exists with an options block", not android.is_empty())
+	checks.check("an iOS export preset exists with an options block", not ios.is_empty())
+	if android.is_empty() or ios.is_empty():
+		return
+
+	var declared: Array = []
+	for permission: String in PermissionFlow.PERMISSIONS:
+		declared.append(permission)
+
+	for entry: String in PermissionFlow.android_permissions_for(declared):
+		var option := "permissions/" + entry.to_lower().replace("android.permission.", "")
+		checks.check("the Android preset declares %s" % entry, bool(android.get(option, false)), option)
+
+	var plist_keys: PackedStringArray = PermissionFlow.ios_plist_keys_for(declared)
+	checks.check("the permission layer names the iOS keys it needs", not plist_keys.is_empty(),
+		", ".join(plist_keys))
+	var injected := String(ios.get("application/additional_plist_content", ""))
+	for key: String in plist_keys:
+		if IOS_PLIST_FROM_PRESET_OPTION.has(key):
+			var option := String(IOS_PLIST_FROM_PRESET_OPTION[key])
+			checks.check("the iOS preset says what %s is used for" % key,
+				not String(ios.get(option, "")).is_empty(), option)
+		else:
+			checks.check("the iOS preset injects %s into Info.plist" % key,
+				injected.contains("<key>%s</key>" % key), "additional_plist_content")
+
+	# An empty bundle id or team id is not a warning in the exporter, it is a failed export. CI builds
+	# against a placeholder team id because it has no Apple account (docs/ops/running_locally.md).
+	checks.check("the iOS preset has a bundle identifier",
+		not String(ios.get("application/bundle_identifier", "")).is_empty())
+	checks.check("the iOS preset has a team id, even a placeholder one",
+		not String(ios.get("application/app_store_team_id", "")).is_empty())
+	checks.check("the iOS preset exports the Xcode project instead of asking for an archive",
+		bool(ios.get("application/export_project_only", false)), "export_project_only")
+	checks.check("the iOS preset exports into a folder named for an Xcode project",
+		String(ios.get("export_path", "")).ends_with(".xcode.project"), String(ios.get("export_path", "")))
+
+	# The version a phone reports is the version a story gates on (ADR-0015).
+	var here := App.app_version()
+	checks.check_eq("the Android preset reports this app version", String(android.get("version/name", "")), here)
+	checks.check_eq("the iOS preset reports this app version", String(ios.get("application/short_version", "")), here)
 
 
 ## The only two methods a relay message may call on a phone (ADR-0015), and the idempotency they give
