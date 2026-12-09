@@ -122,9 +122,11 @@ That is not a bug in this project: Godot 4.6.3 ships an iOS simulator slice name
 against the exported framework. An arm64 simulator link therefore has nothing to link against. The script
 now derives the architecture from what the exported framework actually holds - arm64 if its simulator
 archive really has arm64 members, x86_64 otherwise - prints the choice, and takes `IOS_ARCH` as an
-override. The consequence is worth knowing before you try to run the artifact: on an Apple Silicon Mac the
-x86_64 simulator app runs under Rosetta, and the device build (`-sdk iphoneos`, arm64) is the slice the
-template supports natively.
+override. The count behind the choice is printed too (`== simulator archive: 2158 .x86_64.simulator.o ==`)
+and carried by the failure annotation, so a link failure reports what the archive holds and not only what
+the linker complained about. The consequence is worth knowing before you try to run the artifact: on an
+Apple Silicon Mac the x86_64 simulator app runs under Rosetta, and the device build (`-sdk iphoneos`,
+arm64) is the slice the template supports natively.
 
 ### The run that never ran
 

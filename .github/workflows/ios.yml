@@ -230,6 +230,7 @@ jobs:
             {
               echo "ios job failed on ${GITHUB_SHA:0:7} ($(xcodebuild -version 2>&1 | head -1))"
               grep -m1 '== xcodebuild' build/ios-build.log 2>&1
+              grep -m1 '== simulator archive' build/ios-build.log 2>&1
               tail -n 16 build/ios-build.log 2>&1
               echo "engine probe: $(head -c 300 "${GITHUB_WORKSPACE}/.godot-bin/probe.txt" 2>&1 | tr '\n' ' ')"
               echo "templates: $(ls "$HOME/Library/Application Support/Godot/export_templates/" 2>&1 | head -3 | tr '\n' ' ')"

@@ -688,3 +688,11 @@ the 440 MB project, the plist summary works, and the compile is unverified, beca
 `-destination`/`-arch` conflict has not yet been given a machine. `tools/run_checks.sh` still ends `ALL
 CHECKS PASSED` (352/192/17/310/9) here, so nothing else waits on Apple capacity.
 
+**Put the evidence in the log, not just the reasoning.** The script's arch choice was derived from the
+exported archive but only the conclusion was printed, so a failure would have carried `x86_64` without the
+member count that produced it. `tools/build_ios.sh` now prints `== simulator archive: 2158
+.x86_64.simulator.o ==` from the same single `strings` pass the decision comes from, and the failure
+annotation greps that line out of the build log. Re-checked against this machine's export: 2158 members,
+all x86_64, none arm64, and the detection returns x86_64; a missing archive prints the path it looked at
+instead of an empty count.
+

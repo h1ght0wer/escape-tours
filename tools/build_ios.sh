@@ -144,20 +144,28 @@ fi
 # archive step's file and is not consulted here.
 #
 # The architecture is taken from the exported framework, not assumed. Godot 4.6.3's iOS simulator slice
-# is named ios-arm64_x86_64-simulator, but the libgodot.a inside it carries x86_64 object members only
-# (checked against the shipped ios.zip: 2158 members named *.ios.template_debug.x86_64.simulator.o and
-# none for arm64). Linking arm64 against that archive yields "found architecture 'x86_64', required
-# architecture 'arm64'" for every member and then "Undefined symbols for architecture arm64: _main"
-# (run 48366564232, exit 65). IOS_ARCH overrides the choice, and the chosen arch is printed so a failure
-# annotation carries it.
+# is named ios-arm64_x86_64-simulator and its Info.plist lists arm64 and x86_64, but the libgodot.a inside
+# it carries x86_64 object members only - verified against the shipped ios.zip and against the framework
+# this repo exports: 2158 members named *.ios.template_debug.x86_64.simulator.o, none for arm64. Linking
+# arm64 against that archive yields "found architecture 'x86_64', required architecture 'arm64'" for every
+# member and then "Undefined symbols for architecture arm64: _main" (run 48366564232, exit 65). IOS_ARCH
+# overrides the choice.
 sim_lib="$IOS_DIR/$IOS_NAME.xcframework/ios-arm64_x86_64-simulator/libgodot.a"
-if [ -z "${IOS_ARCH:-}" ]; then
-	if [ -f "$sim_lib" ] && strings -n 12 "$sim_lib" | grep -q '\.arm64\.simulator\.o'; then
-		IOS_ARCH=arm64
-	else
-		IOS_ARCH=x86_64
-	fi
+# One pass over the ~200 MB archive counts the object members by the architecture token in their name.
+# That count is both the decision and the evidence, so it is printed: if the link still fails, the failure
+# annotation carries what the archive holds instead of only what Xcode complained about.
+sim_members=""
+if [ -f "$sim_lib" ]; then
+	sim_members=$(strings -n 8 "$sim_lib" 2>/dev/null | grep -o '\.[a-z0-9_]*\.simulator\.o' | sort | uniq -c | tr '\n' ' ' | head -c 200)
 fi
+if [ -z "${IOS_ARCH:-}" ]; then
+	case "$sim_members" in
+		*".arm64.simulator.o"*) IOS_ARCH=arm64 ;;
+		*) IOS_ARCH=x86_64 ;;
+	esac
+fi
+echo "== simulator archive: ${sim_members:-no libgodot.a at $sim_lib} =="
+echo "== linking $IOS_ARCH =="
 
 echo "== xcodebuild $IOS_NAME.xcodeproj ($IOS_CONFIGURATION, iphonesimulator, $IOS_ARCH, unsigned) =="
 rm -rf build/ios-derived
