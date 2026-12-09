@@ -71,19 +71,19 @@ steps, no log - because it asked for `macos-14`, an image retired in November 20
 label no longer exists never reaches a step, so the symptom is a cancelled run rather than an error in a
 log; `macos-15` is the label that reaches one.
 
-On `93c5fe9`, with the label fixed, the job reached every step and failed in the export step - templates
-installed, engine installed, Xcode present, nothing exported. Actions logs return `403` without a
-signed-in account, so the message itself was unreadable from here; what the workflow now does is write
-the useful part where it can be read. The failing half names itself in the step list, the build output is
-teed to `build/ios-build.log`, and a failed run uploads `ios-failure-diagnostics` (that log plus the
-template directories, `build/ios` and the runner's Xcode) as an artifact, which a public repository
-serves to anyone. The probable cause was the templates path: the job had symlinked them into
-`~/.local/share/godot/export_templates`, which is where Linux looks, while macOS looks in
-`~/Library/Application Support/Godot/export_templates` - the engine's macOS `get_user_data_dir()` returns
-`$HOME/Library/Application Support`. Both `ios.yml` and `tools/build_ios.sh` now pick the directory per
-OS, `GODOT_EXPORT_TEMPLATES_DIR` overrides it, and the script prints the directory it resolved before it
-exports. Until a run says otherwise, treat that diagnosis as inference from the step names and the engine
-source rather than as the log's own words.
+On `93c5fe9`, with the label fixed, the job reached every step and failed in the export step: templates
+installed, engine installed, Xcode reported, nothing exported. Finding out *why* was the real problem - on
+a public repository without a signed-in session `GET /actions/runs/<id>/logs` answers `403`, the artifact
+zip answers `401` and the job summary endpoint answers `404`. Annotations are the one part of a run that
+renders for a signed-out browser, so a failed job now prints its own diagnosis as a `::error::` annotation
+(the tail of the build log, the template directory, `build/ios`) and keeps the full `build/ios-build.log`
+in an artifact for someone who can sign in. Two changes went in with it: the template directory is resolved
+per OS - macOS reads `$HOME/Library/Application Support/Godot/export_templates` (the engine's macOS
+`get_user_data_dir()`, `platform/macos/os_macos.mm`), Linux reads `$XDG_DATA_HOME/godot/export_templates` -
+and `tools/build_ios.sh` runs the import pass when `SKIP_CHECKS=1`, because `run_checks.sh` is normally
+what imports the project before an export packs it. The per-OS path did not make the job green: the run
+after it failed at the same step, so it was not the cause, or not all of it. Whatever the annotation says
+is what will settle it, and until then the templates-path story is a guess with a fix in front of it.
 
 The Apple half is still what it was: unproven. The artifact, the plist summary and `xcodebuild` itself
 should be read in the first green run rather than assumed from here.

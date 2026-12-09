@@ -128,9 +128,9 @@ jobs:
 
       - name: Export the Xcode project and build it for the iOS simulator
         # SKIP_CHECKS=1: ci.yml runs the same suites on every push and pull request; paying for them
-        # again on an Apple runner buys nothing. The output is kept in build/ios-build.log because the
-        # next step's diagnostics are built from it, and because Actions logs need a signed-in account
-        # to read while an artifact does not.
+        # again on an Apple runner buys nothing. The output is teed to build/ios-build.log because the
+        # failure steps below read it, and because the log itself is not readable from outside a
+        # signed-in session.
         env:
           GODOT: ${{ github.workspace }}/.godot-bin/godot
           SKIP_CHECKS: "1"
@@ -180,9 +180,30 @@ jobs:
           } > build/ios-diagnostics.md
           tail -n 60 build/ios-diagnostics.md >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Announce the failure where a browser can see it
+        # Everything else about a failed run needs a signed-in account: logs answer 403, artifacts 401,
+        # the job summary endpoint 404 - checked against runs 48165786287 and 48360156420. Annotations
+        # are the exception, they render on the public run page, so the short version of the diagnostics
+        # is emitted as one. It has to be a single line because ::error:: is parsed line-wise: % is
+        # escaped first, then newlines become %0A and a `::` in the message becomes `:`.
+        if: failure()
+        run: |
+          set -uo pipefail
+          text=$(
+            {
+              echo "ios job failed on ${GITHUB_SHA:0:7} ($(xcodebuild -version 2>&1 | head -1))"
+              tail -n 25 build/ios-build.log 2>&1
+              echo "templates: $(ls "$HOME/Library/Application Support/Godot/export_templates/" 2>&1 | head -3 | tr '\n' ' ')"
+              echo "exported: $(ls build/ios 2>&1 | head -4 | tr '\n' ' ')"
+            } | tr -d '\r' | head -c 1500
+          )
+          text=${text//'%'/'%25'}
+          text=${text//$'\n'/'%0A'}
+          text=${text//'::'/':'}
+          echo "::error title=iOS export or compile::$text"
+
       - name: Upload the diagnostics of a failed run
-        # Actions logs need a signed-in account; artifacts on a public repository do not, so a failed
-        # Apple run is still readable from a machine with no credentials at all.
+        # For a human who can sign in: the whole log, not the 1500 characters the annotation carries.
         if: failure()
         uses: actions/upload-artifact@v4
         with:

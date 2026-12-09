@@ -86,6 +86,13 @@ if [ "${SKIP_CHECKS:-0}" != "1" ]; then
 		echo "headless checks failed; not exporting" >&2
 		exit 1
 	fi
+else
+	# run_checks.sh imports the project before it runs anything, and an export packs imported assets, so
+	# skipping the checks without importing can leave the export with assets it never imported. The
+	# import pass is tolerant for the same reason it is there: a missing optional asset is not a reason
+	# to stop, and the export reports what it cannot pack.
+	echo "== import =="
+	run_timed "${IMPORT_TIMEOUT:-300}" "$GODOT" --headless --path . --import || true
 fi
 
 # The exported folder is a build output: Godot refuses to write into a directory that does not exist,

@@ -606,8 +606,11 @@ step and failed inside the export step: engine installed, templates installed, X
 exported. `GET /actions/runs/<id>/logs` answers `403` without a signed-in account and `gh` is not installed
 here, so the one line that would have settled it was not readable. Two things changed. The workflow now
 tees `tools/build_ios.sh` to `build/ios-build.log` and uploads `ios-failure-diagnostics` on failure - that
-log, the template directories, `build/ios` and the runner's Xcode - because artifacts on a public
-repository are readable by anyone while logs are not, and the step list alone names which half failed. And
+log, the template directories, `build/ios` and the runner's Xcode for anyone who can sign in. That turned
+out not to be enough: the artifact zip answers `401` and the job summary endpoint `404` to a signed-out
+request even on a public repository, so a failure now also prints a `::error::` annotation - the tail of
+the log, the template directory, `build/ios` - because annotations render on the public run page and
+nothing else does. And
 the templates directory became per-OS: the job had symlinked them into `~/.local/share/godot/export_templates`
 because that is where this machine keeps them, but Godot's macOS port implements `get_user_data_dir()` as
 `$HOME/Library/Application Support` (`platform/macos/os_macos.mm`), so an Apple runner was looking at a
@@ -617,4 +620,12 @@ step names and the engine source, not a quotation from the log: the artifact fro
 will confirm or refute it. Verified locally that nothing regressed: `SKIP_CHECKS=1 tools/build_ios.sh` still
 exports `build/ios/escape-tours.xcode.xcodeproj` (441 MB) and exits 0 on Linux, `bash -n` clean, the
 workflow parses as YAML.
+
+**The run after that fix (run 48360156420).** Same step, same failure. The per-OS templates directory was
+therefore not the cause, or not the whole of it - which is exactly why the workflow stopped guessing at the
+cause and started reporting the engine's own words. The other cheap candidate went in with it: when
+`SKIP_CHECKS=1`, `tools/build_ios.sh` now runs `--headless --import` first, because `run_checks.sh` is the
+thing that normally imports the project before an export packs it, and the iOS job skips it. Linux behaviour
+is unchanged - the same 441 MB project, `bash -n` clean, the workflow parses as YAML with thirteen steps.
+The next failure's annotation is the report; until it exists, the iOS compile is still unproven.
 
