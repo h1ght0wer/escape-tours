@@ -665,3 +665,14 @@ the previous four failures were all real signals and this one is not: the first 
 is whether the step list contains anything at all. Pushed again with the annotation now naming the
 architecture the compile asked for, since that is the axis this job has been failing on.
 
+**Two minutes later it reached a runner (run 48373108223).** The probe the annotation carries shows the
+bundle installed correctly - `Format=app bundle with Mach-O universal (x86_64 arm64)`, `Signature=adhoc` -
+the engine ran, the export wrote a 440 MB project, and the compile asked for `x86_64`, which is what the
+template's archive holds. Xcode 16.4 refused the command itself: `destination implies architecture,
+architecture must not also be specified`, exit 70. So `-destination` and `-arch` cannot both be given, and
+the build is now named by `-sdk iphonesimulator -arch "$IOS_ARCH" ONLY_ACTIVE_ARCH=NO` instead. Five runs,
+five different causes, four of them real: a retired runner label, a launch-time SIGKILL, an architecture
+the folder name lied about, a flag conflict - and one run that never got a machine. The signature probe,
+the export and the arch choice are now each independently reported, so the next failure can only come from
+the link itself, and the annotation will carry the linker's words rather than my summary of them.
+

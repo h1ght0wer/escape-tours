@@ -136,6 +136,26 @@ times"*. A step list of nothing and a failure with no log is infrastructure, not
 the one failure mode the diagnostics steps cannot help with, and the reason an iOS run is read for which
 steps exist before anything about the export is concluded from it.
 
+### The flag conflict
+
+The next run (`48373108223`, 1m 37s) did reach a runner and did what it was asked. The engine probe in the
+annotation shows an ad-hoc signed universal bundle (`Format=app bundle with Mach-O universal
+(x86_64 arm64)`, `Signature=adhoc`) that runs, the export step wrote the 440 MB project, and the compile
+asked for the architecture the template's archive actually holds. Xcode then refused the command:
+
+```
+Build settings from command line:  ARCHS = x86_64  SDKROOT = iphonesimulator18.5
+xcodebuild: error: destination implies architecture, architecture must not also be specified.
+xcodebuild failed with exit code 70
+```
+
+`-destination 'generic/platform=iOS Simulator'` and `-arch` are mutually exclusive on Xcode 16.4, so the
+destination is gone: the build is named by `-sdk iphonesimulator -arch "$IOS_ARCH" ONLY_ACTIVE_ARCH=NO`.
+The project's own `ARCHS` is `arm64` in the exported `project.pbxproj`, which is why the override has to be
+explicit rather than left to Xcode. The remaining unknown is the link itself - the earlier arm64 attempt
+also reported that the SDK's `SwiftUICore.tbd` is not an allowed client of this product, and whether that
+matters for an x86_64 link is what this run will show.
+
 ## One-time GitHub setup
 
 The `origin` remote is `git@github.com:h1ght0wer/escape-tours.git` (SSH -

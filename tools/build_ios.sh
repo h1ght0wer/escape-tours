@@ -161,14 +161,18 @@ fi
 
 echo "== xcodebuild $IOS_NAME.xcodeproj ($IOS_CONFIGURATION, iphonesimulator, $IOS_ARCH, unsigned) =="
 rm -rf build/ios-derived
+# No -destination: on Xcode 16.4 a simulator destination implies an architecture and refuses the build
+# outright when -arch is also given ("destination implies architecture, architecture must not also be
+# specified", exit 70). -sdk plus -arch plus ONLY_ACTIVE_ARCH=NO names the architecture explicitly, which
+# is the point - the project's own ARCHS is arm64, and the exported archive this links against is not.
 run_timed "${XCODEBUILD_TIMEOUT:-2400}" xcodebuild \
 	-project "$IOS_DIR/$IOS_NAME.xcodeproj" \
 	-scheme "$IOS_NAME" \
 	-configuration "$IOS_CONFIGURATION" \
 	-sdk iphonesimulator \
 	-arch "$IOS_ARCH" \
-	-destination 'generic/platform=iOS Simulator' \
 	-derivedDataPath build/ios-derived \
+	ONLY_ACTIVE_ARCH=NO \
 	CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
 	build
 code=$?
