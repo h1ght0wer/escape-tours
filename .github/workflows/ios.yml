@@ -113,17 +113,31 @@ jobs:
           # Godot names the template directory with a dot: 4.6.3.stable, while the release asset uses
           # a dash: 4.6.3-stable. Derive the directory name.
           TEMPLATES_DIR="${GODOT_VERSION/-stable/.stable}"
-          mkdir -p "$HOME/.local/share/godot/export_templates"
+          # Which directory the engine reads depends on the OS: macOS keeps editor data under
+          # ~/Library/Application Support/Godot, Linux under $XDG_DATA_HOME/godot. tools/build_ios.sh
+          # resolves the same two paths; a symlink in the wrong one produces an export that says the
+          # templates are missing on a runner that plainly has them.
+          case "$(uname -s)" in
+            Darwin) USER_DATA="$HOME/Library/Application Support/Godot" ;;
+            *) USER_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/godot" ;;
+          esac
+          mkdir -p "$USER_DATA/export_templates"
           ln -sfn "${GITHUB_WORKSPACE}/.godot-export-templates" \
-            "$HOME/.local/share/godot/export_templates/$TEMPLATES_DIR"
+            "$USER_DATA/export_templates/$TEMPLATES_DIR"
+          ls -l "$USER_DATA/export_templates/$TEMPLATES_DIR"
 
       - name: Export the Xcode project and build it for the iOS simulator
         # SKIP_CHECKS=1: ci.yml runs the same suites on every push and pull request; paying for them
-        # again on an Apple runner buys nothing.
+        # again on an Apple runner buys nothing. The output is kept in build/ios-build.log because the
+        # next step's diagnostics are built from it, and because Actions logs need a signed-in account
+        # to read while an artifact does not.
         env:
           GODOT: ${{ github.workspace }}/.godot-bin/godot
           SKIP_CHECKS: "1"
-        run: tools/build_ios.sh
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          tools/build_ios.sh 2>&1 | tee build/ios-build.log
 
       - name: Show what was built
         run: |
@@ -142,3 +156,38 @@ jobs:
           name: ios-simulator-app
           path: build/ios-derived/**/*.app
           if-no-files-found: error
+
+      - name: Summarise what a failed run saw
+        if: failure()
+        run: |
+          set -uo pipefail
+          {
+            echo '# iOS job diagnostics'
+            echo
+            echo "- run \`${{ github.run_id }}\` on \`${{ github.sha }}\`"
+            echo "- machine: $(uname -sm), macOS $(sw_vers -productVersion 2>/dev/null || echo unknown)"
+            echo "- xcodebuild: $(xcodebuild -version 2>&1 | tr '\n' ' ')"
+            echo
+            echo '## Template directories'
+            ls -l "$HOME/Library/Application Support/Godot/export_templates" 2>&1 || echo '(none)'
+            ls -l "${GITHUB_WORKSPACE}/.godot-export-templates" 2>&1 || echo '(none)'
+            echo
+            echo '## build/ios'
+            ls -l build/ios 2>&1 || echo '(nothing exported)'
+            echo
+            echo '## tools/build_ios.sh output'
+            tail -n 150 build/ios-build.log 2>&1 || echo '(no build log)'
+          } > build/ios-diagnostics.md
+          tail -n 60 build/ios-diagnostics.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the diagnostics of a failed run
+        # Actions logs need a signed-in account; artifacts on a public repository do not, so a failed
+        # Apple run is still readable from a machine with no credentials at all.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-failure-diagnostics
+          path: |
+            build/ios-diagnostics.md
+            build/ios-build.log
+          if-no-files-found: warn

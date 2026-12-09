@@ -23,7 +23,17 @@ IOS_DIR="${IOS_DIR:-build/ios}"
 # here; ".project" is the suffix that marks this export as an Xcode project rather than a binary.
 IOS_NAME="${IOS_NAME:-escape-tours.xcode}"
 IOS_CONFIGURATION="${IOS_CONFIGURATION:-Debug}"
-TEMPLATES="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates"
+# Where Godot keeps installed export templates. macOS does not use XDG_DATA_HOME: the editor data
+# directory there is ~/Library/Application Support/Godot, so a templates directory symlinked into
+# ~/.local/share is invisible to a macOS export and the export answers "export templates are missing".
+TEMPLATES="${GODOT_EXPORT_TEMPLATES_DIR:-}"
+if [ -z "$TEMPLATES" ]; then
+	if [ "$(uname -s)" = "Darwin" ]; then
+		TEMPLATES="$HOME/Library/Application Support/Godot/export_templates"
+	else
+		TEMPLATES="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates"
+	fi
+fi
 
 # macOS ships no `timeout`; a Homebrew coreutils provides it as `gtimeout`, and without either the
 # export simply runs unbounded rather than the script failing on a Mac.
@@ -47,10 +57,15 @@ if ! command -v "$GODOT" > /dev/null 2>&1 && [ ! -x "$GODOT" ]; then
 	echo "godot not found; set GODOT=/path/to/godot" >&2
 	exit 1
 fi
-if [ ! -d "$TEMPLATES" ] && [ -d "$HOME/.local/share/godot/export_templates" ]; then
-	echo "XDG_DATA_HOME=${XDG_DATA_HOME:-} has no export templates; Godot looks for them there." >&2
-	echo "A checks run or an earlier terminal can leave it pointing at a temp directory." >&2
-	echo "Run this as: env -u XDG_DATA_HOME tools/build_ios.sh" >&2
+if [ ! -d "$TEMPLATES" ]; then
+	echo "no export template directory at: $TEMPLATES" >&2
+	echo "Install them from the editor: Project -> Manage Export Templates -> Download and Install," >&2
+	echo "or point GODOT_EXPORT_TEMPLATES_DIR at a directory that holds <version>/ios.zip." >&2
+	if [ "$(uname -s)" != "Darwin" ] && [ -n "${XDG_DATA_HOME:-}" ]; then
+		echo "XDG_DATA_HOME=${XDG_DATA_HOME} is set, and it is what this looked at. A checks run or an" >&2
+		echo "earlier terminal can leave it pointing at a temporary directory; run it as:" >&2
+		echo "  env -u XDG_DATA_HOME tools/build_ios.sh" >&2
+	fi
 	exit 1
 fi
 if [ -z "${TEMPLATE_VERSION:-}" ]; then
@@ -77,11 +92,19 @@ fi
 # and a half-finished export left behind is not a starting point.
 rm -rf "$IOS_DIR"
 mkdir -p "$IOS_DIR"
+# Print the directory the engine will read, because "export templates are missing" on a runner is a
+# path problem 9 times out of 10 and the log should say which path was tried.
+echo "== templates: $TEMPLATE_DIR =="
 echo "== export-debug iOS -> $IOS_DIR/$IOS_NAME.xcodeproj =="
 run_timed "${EXPORT_TIMEOUT:-900}" "$GODOT" --headless --path . --export-debug "iOS" "$IOS_DIR/$IOS_NAME.project"
 code=$?
 if [ $code -ne 0 ] || [ ! -d "$IOS_DIR/$IOS_NAME.xcodeproj" ]; then
 	echo "iOS export failed with exit code $code" >&2
+	echo "engine: $GODOT" >&2
+	echo "templates dir contents:" >&2
+	ls -l "$TEMPLATE_DIR" 2>&1 | sed 's/^/  /' >&2
+	echo "export output:" >&2
+	ls -l "$IOS_DIR" 2>&1 | sed 's/^/  /' >&2
 	exit 1
 fi
 if [ ! -f "$IOS_DIR/$IOS_NAME.pck" ]; then

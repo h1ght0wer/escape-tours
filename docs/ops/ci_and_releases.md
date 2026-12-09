@@ -63,15 +63,30 @@ Two choices worth keeping:
 - **Outside the release gate.** `release.yml` does not depend on this job. A red Apple runner must not
   be able to hold back an Android APK or the relay image; the gate on a tag is `ci.yml`.
 
-### The first run
+### The first two runs
 
 The push that added this workflow also showed what it does not do yet. On `8a9abdf`: `ci.yml` green
 (`checks` job, all five headless suites), `ios.yml` **cancelled a second after it was queued** - zero
 steps, no log - because it asked for `macos-14`, an image retired in November 2026. A job whose runner
 label no longer exists never reaches a step, so the symptom is a cancelled run rather than an error in a
-log; `macos-15` is the label that reaches one. The Apple half is still what it was: unproven until that
-label gets a runner, and the artifact, the plist summary and `xcodebuild` itself should be read in the
-first green run rather than assumed from here.
+log; `macos-15` is the label that reaches one.
+
+On `93c5fe9`, with the label fixed, the job reached every step and failed in the export step - templates
+installed, engine installed, Xcode present, nothing exported. Actions logs return `403` without a
+signed-in account, so the message itself was unreadable from here; what the workflow now does is write
+the useful part where it can be read. The failing half names itself in the step list, the build output is
+teed to `build/ios-build.log`, and a failed run uploads `ios-failure-diagnostics` (that log plus the
+template directories, `build/ios` and the runner's Xcode) as an artifact, which a public repository
+serves to anyone. The probable cause was the templates path: the job had symlinked them into
+`~/.local/share/godot/export_templates`, which is where Linux looks, while macOS looks in
+`~/Library/Application Support/Godot/export_templates` - the engine's macOS `get_user_data_dir()` returns
+`$HOME/Library/Application Support`. Both `ios.yml` and `tools/build_ios.sh` now pick the directory per
+OS, `GODOT_EXPORT_TEMPLATES_DIR` overrides it, and the script prints the directory it resolved before it
+exports. Until a run says otherwise, treat that diagnosis as inference from the step names and the engine
+source rather than as the log's own words.
+
+The Apple half is still what it was: unproven. The artifact, the plist summary and `xcodebuild` itself
+should be read in the first green run rather than assumed from here.
 
 ## One-time GitHub setup
 

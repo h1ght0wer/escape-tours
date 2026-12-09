@@ -340,6 +340,12 @@ iOS simulator unsigned - `CODE_SIGNING_ALLOWED=NO`, no team id, no provisioning 
 as a machine without an Apple account can get. `.github/workflows/ios.yml` runs exactly that on an Apple
 runner and uploads the resulting `.app`.
 
+The templates it exports with are looked up per OS, and mixing the two is the easiest way to get an export
+that says the templates are missing on a machine that has them. macOS:
+`~/Library/Application Support/Godot/export_templates/<version>/`. Linux:
+`${XDG_DATA_HOME:-~/.local/share}/godot/export_templates/<version>/`. `GODOT_EXPORT_TEMPLATES_DIR`
+overrides both, and the script prints the directory it settled on before it runs the export.
+
 What the preset carries on purpose:
 
 - `application/app_store_team_id="XXXXXXXXXX"`. The exporter refuses an empty team id, and CI has no

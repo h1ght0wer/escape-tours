@@ -601,3 +601,20 @@ the older of the two images still offered, because the preset deploys to iOS 14 
 template predates the Xcode generation `macos-26` carries. Everything in the paragraph above is still
 unproven - a cancelled job proved nothing about the export, only about the runner label.
 
+**The second run, and the difference between a log and a step list.** With `macos-15` the job reached every
+step and failed inside the export step: engine installed, templates installed, Xcode reported, nothing
+exported. `GET /actions/runs/<id>/logs` answers `403` without a signed-in account and `gh` is not installed
+here, so the one line that would have settled it was not readable. Two things changed. The workflow now
+tees `tools/build_ios.sh` to `build/ios-build.log` and uploads `ios-failure-diagnostics` on failure - that
+log, the template directories, `build/ios` and the runner's Xcode - because artifacts on a public
+repository are readable by anyone while logs are not, and the step list alone names which half failed. And
+the templates directory became per-OS: the job had symlinked them into `~/.local/share/godot/export_templates`
+because that is where this machine keeps them, but Godot's macOS port implements `get_user_data_dir()` as
+`$HOME/Library/Application Support` (`platform/macos/os_macos.mm`), so an Apple runner was looking at a
+directory that had never been written to. `tools/build_ios.sh` resolves the same two paths, accepts
+`GODOT_EXPORT_TEMPLATES_DIR`, and prints the directory before exporting. That cause is inference from the
+step names and the engine source, not a quotation from the log: the artifact from the next run is what
+will confirm or refute it. Verified locally that nothing regressed: `SKIP_CHECKS=1 tools/build_ios.sh` still
+exports `build/ios/escape-tours.xcode.xcodeproj` (441 MB) and exits 0 on Linux, `bash -n` clean, the
+workflow parses as YAML.
+

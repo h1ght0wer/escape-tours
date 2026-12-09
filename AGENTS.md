@@ -40,6 +40,10 @@ when in doubt, ask.
   (tag-driven: APK + GHCR image + GitHub release) and `.github/workflows/ios.yml`
   (Apple runner: iOS export plus an unsigned simulator compile; path-filtered and
   deliberately outside the release gate). See `docs/ops/ci_and_releases.md`.
+- Godot's export templates are OS-specific: `~/Library/Application Support/Godot/export_templates/<ver>/`
+  on macOS, `$XDG_DATA_HOME/godot/export_templates/<ver>/` on Linux (`ios.yml` symlinks per OS,
+  `tools/build_ios.sh` resolves the same two). The macOS runner label is `macos-15`; `macos-14` was
+  retired in November 2026 and asking for it cancels the job before any step runs.
 - Engine pinned to Godot 4.6.3-stable by sha256 in four places (`ci.yml`,
   `release.yml`, `ios.yml` and `services/ops/docker/Dockerfile`); bump them
   together. `ios.yml` pins the macOS editor binary as `GODOT_MACOS_SHA256` and
