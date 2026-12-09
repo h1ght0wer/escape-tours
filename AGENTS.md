@@ -44,6 +44,10 @@ when in doubt, ask.
   on macOS, `$XDG_DATA_HOME/godot/export_templates/<ver>/` on Linux (`ios.yml` symlinks per OS,
   `tools/build_ios.sh` resolves the same two). The macOS runner label is `macos-15`; `macos-14` was
   retired in November 2026 and asking for it cancels the job before any step runs.
+- On macOS the engine is installed as `Godot.app` and ad-hoc signed. A bare copy of the executable taken
+  out of the bundle is SIGKILLed at launch on Apple Silicon (`Killed: 9`, exit 137) with no message, and
+  that is indistinguishable from a broken export unless the install step probes it - `ios.yml` runs
+  `--headless --version` there and records the result in `.godot-bin/probe.txt`.
 - Engine pinned to Godot 4.6.3-stable by sha256 in four places (`ci.yml`,
   `release.yml`, `ios.yml` and `services/ops/docker/Dockerfile`); bump them
   together. `ios.yml` pins the macOS editor binary as `GODOT_MACOS_SHA256` and

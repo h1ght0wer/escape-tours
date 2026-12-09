@@ -69,7 +69,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/.godot-bin
-          key: godot-macos-${{ env.GODOT_VERSION }}-${{ env.GODOT_MACOS_SHA256 }}
+          # The key names the layout: an older cache holds a bare `godot` binary, and the step below
+          # needs the app bundle, so the two must not share a key.
+          key: godot-macos-app-${{ env.GODOT_VERSION }}-${{ env.GODOT_MACOS_SHA256 }}
 
       - name: Install the pinned Godot binary
         if: steps.godot.outputs.cache-hit != 'true'
@@ -80,11 +82,34 @@ jobs:
           # macOS has shasum, not sha256sum.
           echo "${GODOT_MACOS_SHA256}  /tmp/godot.zip" | shasum -a 256 -c -
           unzip -q /tmp/godot.zip -d /tmp/godot-app
-          # The macOS asset is a Godot.app bundle; the headless entry point is the binary inside it.
+          # Keep the app bundle whole and run the binary inside it. Copying only
+          # Godot.app/Contents/MacOS/Godot out of the bundle is what this job did before, and every
+          # invocation of that copy died instantly with SIGKILL (run 48363332531: "Killed: 9", exit
+          # 137, before the import pass produced a line) - on Apple Silicon an executable whose
+          # signature does not validate is killed at launch, not reported.
           mkdir -p "${GITHUB_WORKSPACE}/.godot-bin"
-          install -m 0755 /tmp/godot-app/Godot.app/Contents/MacOS/Godot \
-            "${GITHUB_WORKSPACE}/.godot-bin/godot"
+          cp -R /tmp/godot-app/Godot.app "${GITHUB_WORKSPACE}/.godot-bin/Godot.app"
           rm -rf /tmp/godot.zip /tmp/godot-app
+          # Ad-hoc signing costs nothing and replaces a signature the runner may refuse; the quarantine
+          # flag is cleared in case the download path set it.
+          xattr -dr com.apple.quarantine "${GITHUB_WORKSPACE}/.godot-bin/Godot.app" 2>/dev/null || true
+          codesign --force --sign - "${GITHUB_WORKSPACE}/.godot-bin/Godot.app"
+          GODOT_BIN="${GITHUB_WORKSPACE}/.godot-bin/Godot.app/Contents/MacOS/Godot"
+          # Probe it here, because a SIGKILL at launch is otherwise indistinguishable from a broken
+          # export three steps later. The file travels with the cache and the failure annotation prints
+          # it.
+          {
+            echo "== codesign =="
+            codesign -dv --verbose=2 "${GITHUB_WORKSPACE}/.godot-bin/Godot.app" 2>&1
+            echo "== version =="
+            "$GODOT_BIN" --headless --version 2>&1
+            echo "exit=$?"
+          } > "${GITHUB_WORKSPACE}/.godot-bin/probe.txt" || true
+          cat "${GITHUB_WORKSPACE}/.godot-bin/probe.txt"
+          grep -q '^exit=0$' "${GITHUB_WORKSPACE}/.godot-bin/probe.txt" || {
+            echo "the installed Godot binary will not run on this runner" >&2
+            exit 1
+          }
 
       - name: Restore the export templates
         id: templates
@@ -132,7 +157,7 @@ jobs:
         # failure steps below read it, and because the log itself is not readable from outside a
         # signed-in session.
         env:
-          GODOT: ${{ github.workspace }}/.godot-bin/godot
+          GODOT: ${{ github.workspace }}/.godot-bin/Godot.app/Contents/MacOS/Godot
           SKIP_CHECKS: "1"
         run: |
           set -euo pipefail
@@ -175,6 +200,9 @@ jobs:
             echo '## build/ios'
             ls -l build/ios 2>&1 || echo '(nothing exported)'
             echo
+            echo '## Engine probe'
+            head -c 600 "${GITHUB_WORKSPACE}/.godot-bin/probe.txt" 2>&1 || echo '(no probe)'
+            echo
             echo '## tools/build_ios.sh output'
             tail -n 150 build/ios-build.log 2>&1 || echo '(no build log)'
           } > build/ios-diagnostics.md
@@ -192,10 +220,11 @@ jobs:
           text=$(
             {
               echo "ios job failed on ${GITHUB_SHA:0:7} ($(xcodebuild -version 2>&1 | head -1))"
-              tail -n 25 build/ios-build.log 2>&1
+              tail -n 18 build/ios-build.log 2>&1
+              echo "engine probe: $(head -c 300 "${GITHUB_WORKSPACE}/.godot-bin/probe.txt" 2>&1 | tr '\n' ' ')"
               echo "templates: $(ls "$HOME/Library/Application Support/Godot/export_templates/" 2>&1 | head -3 | tr '\n' ' ')"
               echo "exported: $(ls build/ios 2>&1 | head -4 | tr '\n' ' ')"
-            } | tr -d '\r' | head -c 1500
+            } | tr -d '\r' | head -c 1700
           )
           text=${text//'%'/'%25'}
           text=${text//$'\n'/'%0A'}
@@ -211,4 +240,5 @@ jobs:
           path: |
             build/ios-diagnostics.md
             build/ios-build.log
+            .godot-bin/probe.txt
           if-no-files-found: warn

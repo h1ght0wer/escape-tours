@@ -629,3 +629,16 @@ thing that normally imports the project before an export packs it, and the iOS j
 is unchanged - the same 441 MB project, `bash -n` clean, the workflow parses as YAML with thirteen steps.
 The next failure's annotation is the report; until it exists, the iOS compile is still unproven.
 
+**The annotation reported (run 48363332531).** It read: `== import ==`, then `Killed: 9`, then
+`== templates: /Users/runner/Library/Application Support/Godot/export_templates/4.6.3.stable ==`, then
+`Killed: 9` again and `iOS export failed with exit code 137`. The templates were where macOS looks for them,
+and neither Godot process printed a single line - the engine died at launch, which on Apple Silicon is what
+an executable with a signature that does not validate gets instead of an error. The job had been running a
+bare copy of `Godot.app/Contents/MacOS/Godot` taken out of the bundle, so the install step now keeps the
+bundle, clears any quarantine attribute, signs it ad-hoc and probes it with `--headless --version` before
+anything else is allowed to depend on it; a binary that will not run fails the install step rather than
+mimicking a broken export three steps later. Both earlier guesses are retired as causes: the template path
+was right, and the import pass never got to matter. `Xcode 16.4` on the runner is now on the record, which
+is the fact the `macos-15` label exists to keep. The compile is still unproven; this run says whether that
+was the last blocker.
+

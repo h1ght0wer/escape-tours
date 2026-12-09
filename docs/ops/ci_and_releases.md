@@ -63,7 +63,7 @@ Two choices worth keeping:
 - **Outside the release gate.** `release.yml` does not depend on this job. A red Apple runner must not
   be able to hold back an Android APK or the relay image; the gate on a tag is `ci.yml`.
 
-### The first two runs
+### The first four runs
 
 The push that added this workflow also showed what it does not do yet. On `8a9abdf`: `ci.yml` green
 (`checks` job, all five headless suites), `ios.yml` **cancelled a second after it was queued** - zero
@@ -71,22 +71,38 @@ steps, no log - because it asked for `macos-14`, an image retired in November 20
 label no longer exists never reaches a step, so the symptom is a cancelled run rather than an error in a
 log; `macos-15` is the label that reaches one.
 
-On `93c5fe9`, with the label fixed, the job reached every step and failed in the export step: templates
-installed, engine installed, Xcode reported, nothing exported. Finding out *why* was the real problem - on
-a public repository without a signed-in session `GET /actions/runs/<id>/logs` answers `403`, the artifact
-zip answers `401` and the job summary endpoint answers `404`. Annotations are the one part of a run that
-renders for a signed-out browser, so a failed job now prints its own diagnosis as a `::error::` annotation
-(the tail of the build log, the template directory, `build/ios`) and keeps the full `build/ios-build.log`
-in an artifact for someone who can sign in. Two changes went in with it: the template directory is resolved
-per OS - macOS reads `$HOME/Library/Application Support/Godot/export_templates` (the engine's macOS
-`get_user_data_dir()`, `platform/macos/os_macos.mm`), Linux reads `$XDG_DATA_HOME/godot/export_templates` -
-and `tools/build_ios.sh` runs the import pass when `SKIP_CHECKS=1`, because `run_checks.sh` is normally
-what imports the project before an export packs it. The per-OS path did not make the job green: the run
-after it failed at the same step, so it was not the cause, or not all of it. Whatever the annotation says
-is what will settle it, and until then the templates-path story is a guess with a fix in front of it.
+On `93c5fe9`, with the label fixed, the job reached every step and failed in the export step. Reading the
+reason was the actual obstacle: on a public repository with no signed-in session,
+`GET /actions/runs/<id>/logs` answers `403`, the artifact zip answers `401` and the job summary endpoint
+answers `404`. Annotations are the one part of a run a signed-out browser sees, so a failed job now prints
+its own diagnosis as a `::error::` annotation and keeps the whole `build/ios-build.log` in an artifact for
+someone who can sign in. Two guesses went in with that: the template directory resolved per OS (macOS reads
+`$HOME/Library/Application Support/Godot/export_templates`, the engine's macOS `get_user_data_dir()` in
+`platform/macos/os_macos.mm`; Linux reads `$XDG_DATA_HOME/godot/export_templates`) and an import pass when
+`SKIP_CHECKS=1`. Neither made it green.
 
-The Apple half is still what it was: unproven. The artifact, the plist summary and `xcodebuild` itself
-should be read in the first green run rather than assumed from here.
+The annotation then said what happened, on `48363332531`:
+
+```
+ios job failed on 85066af (Xcode 16.4)
+== import ==
+tools/build_ios.sh: line 46: 1706 Killed: 9 "$@"
+== templates: /Users/runner/Library/Application Support/Godot/export_templates/4.6.3.stable ==
+== export-debug iOS -> build/ios/escape-tours.xcode.xcodeproj ==
+tools/build_ios.sh: line 46: 1719 Killed: 9 "$@"
+iOS export failed with exit code 137
+```
+
+So the templates were in the right place and neither Godot process ever printed a line: the engine was
+SIGKILLed at launch. On Apple Silicon an executable whose signature does not validate is killed at launch
+instead of reported, and the job had been running a bare copy of `Godot.app/Contents/MacOS/Godot` pulled out
+of the bundle. The install step now keeps the bundle whole, clears any quarantine attribute, signs it
+ad-hoc, and probes it with `--headless --version` before anything depends on it; the probe travels with the
+cache and appears in the annotation and the artifact. The runner's Xcode is 16.4 - the fact `macos-15` was
+chosen to keep, since this preset deploys to iOS 14.
+
+That is still not a green run. The Apple half stays what it was: unproven until a run compiles the app or
+says something new about why it cannot.
 
 ## One-time GitHub setup
 
