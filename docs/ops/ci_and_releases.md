@@ -128,15 +128,16 @@ template supports natively.
 
 ### The run that never ran
 
-The next attempt (`48369004592`) produced no annotation and no artifact, because there was no build: the
-job sat in the queue for fifteen minutes and then failed with `The job was not acquired by Runner of type
-hosted even after multiple attempts` and an `Internal server error` annotation, next to the standing
-runner notice *"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue
-times"*. A step list of nothing and a failure with no log is infrastructure, not the pipeline - so this is
-the one failure mode the diagnostics steps cannot help with, and the reason an iOS run is read for which
-steps exist before anything about the export is concluded from it. It happened twice: the run after it
-(`48374746021`) waited the same fifteen minutes and failed the same way, so the retry that follows is a
-retry of the queue rather than a change to the pipeline.
+Three attempts in a row (`48369004592`, `48374746021`, `48379223761`) produced no annotation and no
+artifact, because there was no build. Each waited fifteen minutes and then failed with `The job was not
+acquired by Runner of type hosted even after multiple attempts` and an `Internal server error` annotation,
+beside the standing runner notice *"Due to capacity constraints, jobs targeting macOS arm64 runners may
+experience longer queue times"*. A step list of nothing and a failure with no log is infrastructure, not the
+pipeline: the diagnostics steps belong to a job that started, so the one failure mode they cannot report is
+this one. Re-running is the fix - `Actions → iOS → Run workflow` (`workflow_dispatch`) is enough, and the
+path filter means a docs-only commit will not spend a queue slot. Until such a run exists, the iOS compile
+is unproven, and the pipeline's own claim stops where the export does: export and plist are known good on
+`macos-15`, the compile step has not had a machine since the `-destination`/`-arch` conflict was removed.
 
 ### The flag conflict
 

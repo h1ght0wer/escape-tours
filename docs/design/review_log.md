@@ -676,12 +676,15 @@ the folder name lied about, a flag conflict - and one run that never got a machi
 the export and the arch choice are now each independently reported, so the next failure can only come from
 the link itself, and the annotation will carry the linker's words rather than my summary of them.
 
-**Then the queue took over (runs 48374746021 and the one before it).** Two attempts in a row waited fifteen
+**Then the queue took over (runs 48369004592, 48374746021, 48379223761).** Three attempts waited fifteen
 minutes each and failed with `The job was not acquired by Runner of type hosted even after multiple attempts`
 and an `Internal server error`, beside the standing macOS arm64 capacity notice. No steps, no log, no
-artifact: nothing about the pipeline is learnable from those, and the annotation step cannot report what
-never started. I left that fact in the workflow's own comment rather than only in the docs, because the
-next person to see an empty step list is looking at the job definition and needs to know that the correct
-response is to retry later instead of to change something. `tools/run_checks.sh` still ends `ALL CHECKS
-PASSED` (352/192/17/310/9) on this machine, so nothing else is waiting on the Apple runner.
+artifact: nothing about the pipeline is learnable from them, and the annotation step cannot report what never
+started. I left that fact in the workflow's own comment rather than only in the docs, because the next person
+to see an empty step list is reading the job definition and needs to know that the correct response is to
+re-run it later instead of to change something - which is also why the retry is a `workflow_dispatch`, not
+another push. So the honest state of the Apple half is: the engine runs on the runner, the export produces
+the 440 MB project, the plist summary works, and the compile is unverified, because the fix to the
+`-destination`/`-arch` conflict has not yet been given a machine. `tools/run_checks.sh` still ends `ALL
+CHECKS PASSED` (352/192/17/310/9) here, so nothing else waits on Apple capacity.
 
