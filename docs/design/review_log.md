@@ -642,3 +642,17 @@ was right, and the import pass never got to matter. `Xcode 16.4` on the runner i
 is the fact the `macos-15` label exists to keep. The compile is still unproven; this run says whether that
 was the last blocker.
 
+**The compile reached the linker and stopped there (run 48366564232).** The signed bundle fixed the launch:
+the export step ran the engine, wrote the 441 MB project, and the job failed further along, inside
+`xcodebuild`, at exit 65. The annotation carried the linker's own words - every `libgodot.a` member ignored
+because it is `x86_64` while `arm64` is required, then `Undefined symbols for architecture arm64: "_main"`.
+That is an engine-template fact, not a project bug: Godot 4.6.3's simulator slice is called
+`ios-arm64_x86_64-simulator` and its `libgodot.a` holds 2158 `*.x86_64.simulator.o` members and no arm64
+ones, which I checked against the downloaded `ios.zip` and against this machine's export. So the script now
+reads the archive instead of trusting the folder name and links for whichever architecture is really there,
+with `IOS_ARCH` to override - on this template that means an x86_64 simulator app, which needs Rosetta on
+an Apple Silicon Mac, while the arm64 device slice is the one the template supports natively. Verified
+locally: `bash -n` clean, the same grep against the local export returns zero arm64 members, so the
+derived choice is x86_64. This is the third consecutive run that has taught something rather than repeated
+itself, and the second in a row where the annotation, not the guess, named the cause.
+

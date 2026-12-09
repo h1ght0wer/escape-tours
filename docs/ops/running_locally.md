@@ -338,7 +338,10 @@ and `escape-tours.xcode-Info.plist` - about 440 MB of it. The export half runs o
 `build_ios.sh` says so and exits 0 rather than pretending. On macOS it then compiles the project for the
 iOS simulator unsigned - `CODE_SIGNING_ALLOWED=NO`, no team id, no provisioning profile - which is as far
 as a machine without an Apple account can get. `.github/workflows/ios.yml` runs exactly that on an Apple
-runner and uploads the resulting `.app`.
+runner and uploads the resulting `.app`. Note the architecture: Godot 4.6.3's iOS simulator slice is
+x86_64-only in practice even though its folder says `ios-arm64_x86_64-simulator`, so `build_ios.sh` links
+for whichever architecture the exported archive really contains and the artifact is an x86_64 simulator app
+(Rosetta on an Apple Silicon Mac). `IOS_ARCH=arm64` forces the other choice; `ios.yml` prints the one used.
 
 The templates it exports with are looked up per OS, and mixing the two is the easiest way to get an export
 that says the templates are missing on a machine that has them. macOS:

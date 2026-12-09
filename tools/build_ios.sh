@@ -142,13 +142,31 @@ fi
 # machine without a signing identity or a provisioning profile still compile the app; the preset's
 # application/app_store_team_id placeholder only ever reaches export_options.plist, which is the
 # archive step's file and is not consulted here.
-echo "== xcodebuild $IOS_NAME.xcodeproj ($IOS_CONFIGURATION, iphonesimulator, unsigned) =="
+#
+# The architecture is taken from the exported framework, not assumed. Godot 4.6.3's iOS simulator slice
+# is named ios-arm64_x86_64-simulator, but the libgodot.a inside it carries x86_64 object members only
+# (checked against the shipped ios.zip: 2158 members named *.ios.template_debug.x86_64.simulator.o and
+# none for arm64). Linking arm64 against that archive yields "found architecture 'x86_64', required
+# architecture 'arm64'" for every member and then "Undefined symbols for architecture arm64: _main"
+# (run 48366564232, exit 65). IOS_ARCH overrides the choice, and the chosen arch is printed so a failure
+# annotation carries it.
+sim_lib="$IOS_DIR/$IOS_NAME.xcframework/ios-arm64_x86_64-simulator/libgodot.a"
+if [ -z "${IOS_ARCH:-}" ]; then
+	if [ -f "$sim_lib" ] && strings -n 12 "$sim_lib" | grep -q '\.arm64\.simulator\.o'; then
+		IOS_ARCH=arm64
+	else
+		IOS_ARCH=x86_64
+	fi
+fi
+
+echo "== xcodebuild $IOS_NAME.xcodeproj ($IOS_CONFIGURATION, iphonesimulator, $IOS_ARCH, unsigned) =="
 rm -rf build/ios-derived
 run_timed "${XCODEBUILD_TIMEOUT:-2400}" xcodebuild \
 	-project "$IOS_DIR/$IOS_NAME.xcodeproj" \
 	-scheme "$IOS_NAME" \
 	-configuration "$IOS_CONFIGURATION" \
 	-sdk iphonesimulator \
+	-arch "$IOS_ARCH" \
 	-destination 'generic/platform=iOS Simulator' \
 	-derivedDataPath build/ios-derived \
 	CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \

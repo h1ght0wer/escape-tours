@@ -63,7 +63,7 @@ Two choices worth keeping:
 - **Outside the release gate.** `release.yml` does not depend on this job. A red Apple runner must not
   be able to hold back an Android APK or the relay image; the gate on a tag is `ci.yml`.
 
-### The first four runs
+### The first runs
 
 The push that added this workflow also showed what it does not do yet. On `8a9abdf`: `ci.yml` green
 (`checks` job, all five headless suites), `ios.yml` **cancelled a second after it was queued** - zero
@@ -101,8 +101,30 @@ ad-hoc, and probes it with `--headless --version` before anything depends on it;
 cache and appears in the annotation and the artifact. The runner's Xcode is 16.4 - the fact `macos-15` was
 chosen to keep, since this preset deploys to iOS 14.
 
-That is still not a green run. The Apple half stays what it was: unproven until a run compiles the app or
-says something new about why it cannot.
+The Apple half stayed unproven through all of it: each run got further, none reached an app bundle.
+
+### What the compile then found
+
+The next run (`48366564232`) exported successfully - the engine ran, `build/ios` filled up, the Xcode
+project existed - and failed at the link instead:
+
+```
+ld: warning: ignoring file '.../libgodot.a(popup_menu.ios.template_debug.x86_64.simulator.o)':
+    found architecture 'x86_64', required architecture 'arm64'
+Undefined symbols for architecture arm64:  "_main"
+ld: symbol(s) not found for architecture arm64
+** BUILD FAILED **   (2 failures)   xcodebuild failed with exit code 65
+```
+
+That is not a bug in this project: Godot 4.6.3 ships an iOS simulator slice named
+`ios-arm64_x86_64-simulator` whose `libgodot.a` contains x86_64 object members only - 2158 members named
+`*.ios.template_debug.x86_64.simulator.o`, none for arm64, checked against the downloaded `ios.zip` and
+against the exported framework. An arm64 simulator link therefore has nothing to link against. The script
+now derives the architecture from what the exported framework actually holds - arm64 if its simulator
+archive really has arm64 members, x86_64 otherwise - prints the choice, and takes `IOS_ARCH` as an
+override. The consequence is worth knowing before you try to run the artifact: on an Apple Silicon Mac the
+x86_64 simulator app runs under Rosetta, and the device build (`-sdk iphoneos`, arm64) is the slice the
+template supports natively.
 
 ## One-time GitHub setup
 

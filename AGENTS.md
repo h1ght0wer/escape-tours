@@ -48,6 +48,11 @@ when in doubt, ask.
   out of the bundle is SIGKILLed at launch on Apple Silicon (`Killed: 9`, exit 137) with no message, and
   that is indistinguishable from a broken export unless the install step probes it - `ios.yml` runs
   `--headless --version` there and records the result in `.godot-bin/probe.txt`.
+- Godot 4.6.3's iOS template simulator slice is x86_64-only in practice: the folder is called
+  `ios-arm64_x86_64-simulator`, its `libgodot.a` has no arm64 members. `tools/build_ios.sh` derives the
+  link arch from the archive instead of trusting the name (`IOS_ARCH` overrides); asking Xcode for arm64
+  against that archive gives "found architecture 'x86_64', required architecture 'arm64'" and an
+  undefined `_main`.
 - Engine pinned to Godot 4.6.3-stable by sha256 in four places (`ci.yml`,
   `release.yml`, `ios.yml` and `services/ops/docker/Dockerfile`); bump them
   together. `ios.yml` pins the macOS editor binary as `GODOT_MACOS_SHA256` and
