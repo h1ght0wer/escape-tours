@@ -57,6 +57,13 @@ jobs:
     # macOS 26 because this preset deploys to iOS 14 and the Godot 4.6 iOS template predates the Xcode 26/27
     # generation; the job prints `xcodebuild -version` so the runner's Xcode is on the record, and the label
     # to move to when macOS 15 goes is `macos-26`.
+    #
+    # Apple runners are also scarce: on 9 December 2026 two runs in a row waited fifteen minutes each and
+    # then failed with "The job was not acquired by Runner of type hosted even after multiple attempts" plus
+    # an Internal server error annotation, beside the standing notice that macOS arm64 queue times are long.
+    # Nothing ran, so nothing was learned and nothing was reported - the diagnostics steps below belong to a
+    # job that started. A run whose step list is empty is infrastructure, and the answer is to try again
+    # later rather than to change the pipeline.
     runs-on: macos-15
     timeout-minutes: 45
     steps:

@@ -134,7 +134,9 @@ hosted even after multiple attempts` and an `Internal server error` annotation, 
 runner notice *"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue
 times"*. A step list of nothing and a failure with no log is infrastructure, not the pipeline - so this is
 the one failure mode the diagnostics steps cannot help with, and the reason an iOS run is read for which
-steps exist before anything about the export is concluded from it.
+steps exist before anything about the export is concluded from it. It happened twice: the run after it
+(`48374746021`) waited the same fifteen minutes and failed the same way, so the retry that follows is a
+retry of the queue rather than a change to the pipeline.
 
 ### The flag conflict
 
