@@ -342,6 +342,10 @@ runner and uploads the resulting `.app`. Note the architecture: Godot 4.6.3's iO
 x86_64-only in practice even though its folder says `ios-arm64_x86_64-simulator`, so `build_ios.sh` links
 for whichever architecture the exported archive really contains and the artifact is an x86_64 simulator app
 (Rosetta on an Apple Silicon Mac). `IOS_ARCH=arm64` forces the other choice; `ios.yml` prints the one used.
+Either way the app is worth running: the project renders with `gl_compatibility` (`project.godot`), and the
+iOS simulator supports only that renderer - unlike a Vulkan/MoltenVK build, which has to go to a device. An
+Apple Silicon Mac can also run the exported iOS app natively by opening the project in Xcode and choosing
+`My Mac` as the run destination.
 
 The templates it exports with are looked up per OS, and mixing the two is the easiest way to get an export
 that says the templates are missing on a machine that has them. macOS:

@@ -617,7 +617,7 @@ because that is where this machine keeps them, but Godot's macOS port implements
 directory that had never been written to. `tools/build_ios.sh` resolves the same two paths, accepts
 `GODOT_EXPORT_TEMPLATES_DIR`, and prints the directory before exporting. That cause is inference from the
 step names and the engine source, not a quotation from the log: the artifact from the next run is what
-will confirm or refute it. Verified locally that nothing regressed: `SKIP_CHECKS=1 tools/build_ios.sh` still
+The next run's annotation is what will confirm or refute it. Verified locally that nothing regressed: `SKIP_CHECKS=1 tools/build_ios.sh` still
 exports `build/ios/escape-tours.xcode.xcodeproj` (441 MB) and exits 0 on Linux, `bash -n` clean, the
 workflow parses as YAML.
 
@@ -655,4 +655,13 @@ an Apple Silicon Mac, while the arm64 device slice is the one the template suppo
 locally: `bash -n` clean, the same grep against the local export returns zero arm64 members, so the
 derived choice is x86_64. This is the third consecutive run that has taught something rather than repeated
 itself, and the second in a row where the annotation, not the guess, named the cause.
+
+**The run that never reached a runner (run 48369004592).** Fifteen minutes in the queue, then a failure with
+no steps, no log and no artifact: `The job was not acquired by Runner of type hosted even after multiple
+attempts`, plus an `Internal server error` annotation, beside the standing notice that macOS arm64 runners
+have capacity constraints. Nothing about the pipeline can be learned from that, and nothing about it can be
+reported by the diagnostics steps, which only run inside a job that started. It is worth recording because
+the previous four failures were all real signals and this one is not: the first thing to read on an iOS run
+is whether the step list contains anything at all. Pushed again with the annotation now naming the
+architecture the compile asked for, since that is the axis this job has been failing on.
 

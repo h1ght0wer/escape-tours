@@ -3,7 +3,8 @@
 # native export still compile - while a real device build stays what it has been: an Xcode or fastlane
 # job on a machine with an Apple Developer account, a signing identity and a provisioning profile
 # (OI-01, OI-04). The team id in export_presets.cfg is a placeholder for exactly this reason, and
-# CODE_SIGNING_ALLOWED=NO is what lets a runner with no identity still build the app.
+# CODE_SIGNING_ALLOWED=NO is what lets a runner with no identity still build the app. The simulator
+# architecture comes from the exported framework rather than from its folder name - see tools/build_ios.sh.
 #
 # Two deliberate choices. It is path-filtered: the native compile only depends on the preset, the
 # project settings, the plugins and this pipeline, while a GDScript change is compiled into the .pck
@@ -213,14 +214,16 @@ jobs:
         # the job summary endpoint 404 - checked against runs 48165786287 and 48360156420. Annotations
         # are the exception, they render on the public run page, so the short version of the diagnostics
         # is emitted as one. It has to be a single line because ::error:: is parsed line-wise: % is
-        # escaped first, then newlines become %0A and a `::` in the message becomes `:`.
+        # escaped first, then newlines become %0A and a `::` in the message becomes `:`. The first line
+        # names the architecture the compile asked for, because that is what the linker complains about.
         if: failure()
         run: |
           set -uo pipefail
           text=$(
             {
               echo "ios job failed on ${GITHUB_SHA:0:7} ($(xcodebuild -version 2>&1 | head -1))"
-              tail -n 18 build/ios-build.log 2>&1
+              grep -m1 '== xcodebuild' build/ios-build.log 2>&1
+              tail -n 16 build/ios-build.log 2>&1
               echo "engine probe: $(head -c 300 "${GITHUB_WORKSPACE}/.godot-bin/probe.txt" 2>&1 | tr '\n' ' ')"
               echo "templates: $(ls "$HOME/Library/Application Support/Godot/export_templates/" 2>&1 | head -3 | tr '\n' ' ')"
               echo "exported: $(ls build/ios 2>&1 | head -4 | tr '\n' ' ')"
@@ -232,7 +235,7 @@ jobs:
           echo "::error title=iOS export or compile::$text"
 
       - name: Upload the diagnostics of a failed run
-        # For a human who can sign in: the whole log, not the 1500 characters the annotation carries.
+        # For a human who can sign in: the whole log, not the 1700 characters the annotation carries.
         if: failure()
         uses: actions/upload-artifact@v4
         with:

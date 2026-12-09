@@ -126,6 +126,16 @@ override. The consequence is worth knowing before you try to run the artifact: o
 x86_64 simulator app runs under Rosetta, and the device build (`-sdk iphoneos`, arm64) is the slice the
 template supports natively.
 
+### The run that never ran
+
+The next attempt (`48369004592`) produced no annotation and no artifact, because there was no build: the
+job sat in the queue for fifteen minutes and then failed with `The job was not acquired by Runner of type
+hosted even after multiple attempts` and an `Internal server error` annotation, next to the standing
+runner notice *"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue
+times"*. A step list of nothing and a failure with no log is infrastructure, not the pipeline - so this is
+the one failure mode the diagnostics steps cannot help with, and the reason an iOS run is read for which
+steps exist before anything about the export is concluded from it.
+
 ## One-time GitHub setup
 
 The `origin` remote is `git@github.com:h1ght0wer/escape-tours.git` (SSH -
